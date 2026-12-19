@@ -1,0 +1,12 @@
+# macOS Finder & editor artifacts
+.DS_Store
+*.swp
+*.swo
+
+# Compiled native HUD binary (rebuilt by ./scripts/install.sh)
+sidecars/usage_monitor/bin/
+
+# Runtime / test artifacts
+*.log
+*.tmp
+node_modules/

@@ -1,0 +1,6 @@
+{
+  "name": "agy-usage-sidecar",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Antigravity Usage sidecar backend and macOS HUD supervisor"
+}

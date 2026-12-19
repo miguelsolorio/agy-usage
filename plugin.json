@@ -1,0 +1,14 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-usage",
+  "displayName": "Antigravity Usage",
+  "version": "1.0.0",
+  "description": "High-density Antigravity quota monitor with an in-app macOS floating weekly HUD (hover for full details) and a sidecar panel featuring live limits, weekly pace projection, token activity, model mix, and quota trajectory charts.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show my current Antigravity usage stats",
+    "Open the Antigravity Usage side panel",
+    "Summarize my weekly and 5-hour quota remaining"
+  ],
+  "keywords": ["usage", "quota", "limits", "sidecar", "hud", "telemetry", "monitor"]
+}

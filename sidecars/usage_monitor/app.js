@@ -1,0 +1,869 @@
+/*
+ * Antigravity Usage — Telemetry Ledger + High-Density Insights frontend.
+ */
+(() => {
+  const UI_POLL_MS = 10000;
+  const $ = (id) => document.getElementById(id);
+
+  let latestPayload = null;
+  let fetching = false;
+  let requestSeq = 0;
+  let settingsOpen = false;
+  let rawOpen = false;
+  let activeRange = '7d';      // '24h' | '7d'
+  let activityMetric = 'fresh'; // 'fresh' | 'turns'
+  let hoveredBarIdx = null;
+  let hoveredModelId = null;
+  const expandedRows = new Set();
+
+  const SERIES_COLORS = ['var(--s0)', 'var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
+  const forcedTheme = new URLSearchParams(location.search).get('theme');
+
+  // ---------- Host theme sync ----------
+  function syncScheme() {
+    if (forcedTheme === 'dark' || forcedTheme === 'light') {
+      document.documentElement.dataset.theme = forcedTheme;
+      const root = document.documentElement.style;
+      if (forcedTheme === 'dark') {
+        root.setProperty('--background', '#111317');
+        root.setProperty('--card', '#171a20');
+        root.setProperty('--secondary', '#22262f');
+        root.setProperty('--muted', '#1c2028');
+        root.setProperty('--foreground', '#edf0f4');
+        root.setProperty('--secondary-foreground', '#c6ccd5');
+        root.setProperty('--muted-foreground', '#8a929e');
+        root.setProperty('--border', 'rgba(255, 255, 255, 0.085)');
+      }
+      return;
+    }
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background, #f6f7f9)';
+    document.documentElement.appendChild(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    const nums = (c.match(/[\d.]+/g) || []).map(Number);
+    if (nums.length < 3) return;
+    const scale = c.startsWith('color(') ? 1 : 255;
+    const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const theme = lum < 0.5 ? 'dark' : 'light';
+    if (document.documentElement.dataset.theme !== theme) {
+      document.documentElement.dataset.theme = theme;
+    }
+  }
+  syncScheme();
+  new MutationObserver(() => syncScheme()).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['style'],
+  });
+
+  // ---------- Networking ----------
+  async function apiFetch(path, opts = {}) {
+    const f = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+    const res = await f(path, opts);
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async function loadUsage(forceRefresh = false) {
+    if (fetching) return;
+    fetching = true;
+    const seq = ++requestSeq;
+    const btn = $('refresh-btn');
+    if (forceRefresh && btn) {
+      btn.classList.add('spinning');
+      btn.disabled = true;
+    }
+    try {
+      const url = forceRefresh ? '/api/usage?refresh=1' : '/api/usage';
+      const data = await apiFetch(url, { method: 'GET' });
+      // Drop stale responses superseded by a newer mutation or refresh
+      if (seq !== requestSeq) return;
+      latestPayload = data;
+      render(latestPayload);
+    } catch (err) {
+      if (seq === requestSeq) showError(err.message);
+    } finally {
+      fetching = false;
+      if (btn) {
+        btn.classList.remove('spinning');
+        btn.disabled = false;
+      }
+    }
+  }
+
+  async function saveSettings(patch) {
+    const seq = ++requestSeq;
+    try {
+      const data = await apiFetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (seq !== requestSeq) return;
+      latestPayload = data;
+      render(latestPayload);
+    } catch (err) {
+      showError(`Settings error: ${err.message}`);
+    }
+  }
+
+  // ---------- Formatters ----------
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[c]));
+
+  function shortGroupName(name) {
+    return String(name || '')
+      .replace(/\s+models?$/i, '')
+      .replace(/\band\b/i, '&')
+      .trim();
+  }
+
+  function formatTokens(n) {
+    const v = Number(n || 0);
+    if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+    if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+    if (v >= 1e3) return `${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1)}K`;
+    return String(Math.round(v));
+  }
+
+  function healthClass(rem) {
+    if (rem > 0.5) return 'ok';
+    if (rem > 0.2) return 'warn';
+    return 'crit';
+  }
+
+  function formatCompactCountdown(iso) {
+    if (!iso) return '—';
+    const ms = Date.parse(iso) - Date.now();
+    if (!Number.isFinite(ms)) return '—';
+    if (ms <= 0) return 'soon';
+    const s = Math.floor(ms / 1000);
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function formatResetShort(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) {
+      return `Resets ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+    }
+    return `Resets ${d.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })}`;
+  }
+
+  function formatLocalReset(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+
+  function formatCompactAgo(iso) {
+    if (!iso) return '…';
+    const sec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+    if (sec < 5) return 'now';
+    if (sec < 60) return `${sec}s ago`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m ago`;
+    return `${Math.floor(min / 60)}h ago`;
+  }
+
+  function formatPctExact(frac) {
+    const v = Math.max(0, Math.min(100, frac * 100));
+    return v === 0 || v === 100 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
+  }
+
+  function displayFrac(bucket, mode) {
+    return mode === 'used' ? bucket.used_fraction : bucket.remaining_fraction;
+  }
+
+  function showError(msg) {
+    const el = $('error-banner');
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  }
+
+  // ---------- Main Render ----------
+  function render(payload) {
+    if (!payload) return;
+    const { usage, settings, history, burnRates, insights, meta } = payload;
+    const mode = settings?.displayMode === 'used' ? 'used' : 'remaining';
+
+    $('updated-ago').textContent = meta?.refreshing ? 'updating…' : formatCompactAgo(meta?.lastUpdated);
+    const staleDot = $('stale-dot');
+    staleDot.classList.remove('hidden', 'error');
+    if (meta?.error) {
+      staleDot.classList.add('error');
+      staleDot.title = meta.error;
+    } else if (meta?.stale) {
+      staleDot.title = 'Stale data';
+    } else {
+      staleDot.classList.add('hidden');
+    }
+
+    showError(meta?.error || '');
+    syncSettingsDrawer(usage, settings, meta, payload);
+
+    // Footer HUD pill
+    const fBtn = $('footer-hud-btn');
+    const fDot = $('footer-hud-dot');
+    const fLbl = $('footer-hud-label');
+    if (meta?.platform !== 'darwin' || !meta?.widgetAvailable) {
+      fBtn.disabled = true;
+      fDot.classList.remove('on');
+      fLbl.textContent = 'N/A';
+    } else {
+      fBtn.disabled = false;
+      const on = Boolean(settings?.widgetEnabled);
+      fDot.classList.toggle('on', on);
+      fLbl.textContent = on ? 'On' : 'Off';
+    }
+
+    if (!usage) {
+      $('loading-view').classList.remove('hidden');
+      $('ledger-view').classList.add('hidden');
+      $('insights-view').classList.add('hidden');
+      return;
+    }
+
+    $('loading-view').classList.add('hidden');
+    $('ledger-view').classList.remove('hidden');
+    $('insights-view').classList.remove('hidden');
+
+    renderLedger(usage, mode, burnRates || {});
+    renderInsights(insights, history || [], usage, mode);
+  }
+
+  // ---------- Telemetry Ledger ----------
+  function renderLedger(usage, mode, burnRates) {
+    const ledger = $('ledger-view');
+    ledger.innerHTML = usage.groups
+      .map((g, gi) => {
+        const shortName = shortGroupName(g.name);
+        const modelCount = (g.models || []).length;
+        const accent = SERIES_COLORS[gi % SERIES_COLORS.length];
+        const rowsHtml = (g.buckets || [])
+          .map((b) => {
+            const frac = displayFrac(b, mode);
+            const pct = Math.round(frac * 100);
+            const h = healthClass(b.remaining_fraction);
+            const winLbl = b.window === 'weekly' ? 'Weekly limit' : b.window === '5h' ? '5-hour limit' : b.name;
+            const open = expandedRows.has(b.id);
+            const exactMain = mode === 'used'
+              ? `${formatPctExact(b.used_fraction)} used`
+              : `${formatPctExact(b.remaining_fraction)} left`;
+            const exactAlt = mode === 'used'
+              ? `${formatPctExact(b.remaining_fraction)} left`
+              : `${formatPctExact(b.used_fraction)} used`;
+            const burn = burnRates[b.id];
+            const paceText = burn
+              ? `~${burn.pctPerHour}%/h${burn.hoursUntilEmpty !== null ? ` · ~${burn.hoursUntilEmpty}h at pace` : ''}`
+              : 'Idle';
+            const chipsHtml = (g.models || []).map((m) => `<span class="chip">${esc(m)}</span>`).join('');
+
+            const resetFormat = latestPayload?.settings?.resetFormat === 'date' ? 'date' : 'relative';
+            const resetLabel = resetFormat === 'date'
+              ? formatResetShort(b.reset_time)
+              : `Resets in ${formatCompactCountdown(b.reset_time)}`;
+            return `
+              <div class="row-wrap">
+                <button type="button" class="row-btn" data-row-id="${esc(b.id)}" aria-expanded="${open}">
+                  <div class="row-top">
+                    <span class="row-lbl">${esc(winLbl)}</span>
+                    <span class="row-reset" data-toggle-reset="1" data-countdown-prefix="Resets in " data-countdown="${esc(b.reset_time || '')}" title="Click to toggle time left / reset date">${esc(resetLabel)}</span>
+                    <span class="row-pct">${pct}%</span>
+                    <span class="row-chev">${open ? '▾' : '▸'}</span>
+                  </div>
+                  <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+                    <div class="bar-fill ${h}" style="width:${(frac * 100).toFixed(2)}%"></div>
+                  </div>
+                </button>
+                ${open ? `
+                  <div class="row-detail">
+                    <div class="detail-line">
+                      <span><span class="detail-strong">${esc(exactMain)}</span> (${esc(exactAlt)})</span>
+                      <span>${esc(paceText)}</span>
+                    </div>
+                    <div class="detail-line">
+                      <span>In <span data-countdown="${esc(b.reset_time || '')}">${esc(formatCompactCountdown(b.reset_time))}</span> · ${esc(formatLocalReset(b.reset_time))}</span>
+                    </div>
+                    ${chipsHtml ? `<div class="model-chips">${chipsHtml}</div>` : ''}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          })
+          .join('');
+
+        return `
+          <section class="group-block">
+            <div class="group-hdr">
+              <span class="group-title">
+                <span class="group-accent" style="background:${accent}"></span>
+                <span>${esc(shortName)}</span>
+              </span>
+              ${modelCount ? `<span class="group-count">${modelCount} ${modelCount === 1 ? 'model' : 'models'}</span>` : ''}
+            </div>
+            <div class="rows">${rowsHtml}</div>
+          </section>
+        `;
+      })
+      .join('');
+  }
+
+  // ---------- Insights Section ----------
+  function renderInsights(insights, history, usage, mode) {
+    renderPacing(insights?.pacing || []);
+    const win = insights?.windows?.[activeRange] || null;
+    renderActivityChart(win);
+    renderModelMix(win);
+    renderQuotaCurve(history, usage, mode);
+  }
+
+  function renderPacing(pacingList) {
+    const sec = $('pace-section');
+    // Pick the weekly group with highest usage
+    const active = pacingList.length
+      ? pacingList.reduce((best, cur) => (cur.usedPct > best.usedPct ? cur : best), pacingList[0])
+      : null;
+    if (!active) {
+      sec.classList.add('hidden');
+      return;
+    }
+    sec.classList.remove('hidden');
+
+    const gShort = shortGroupName(active.groupName);
+    const sign = active.deltaPct > 0 ? `+${active.deltaPct}%` : `${active.deltaPct}%`;
+    const badgeLabel =
+      active.status === 'unused'
+        ? 'Unused'
+        : active.status === 'under'
+          ? `Under pace ${sign}`
+          : active.status === 'over'
+            ? `Over pace ${sign}`
+            : `On pace ${sign}`;
+
+    const fillColor =
+      active.status === 'over'
+        ? 'var(--crit)'
+        : active.status === 'under'
+          ? 'var(--ok)'
+          : 'var(--s0)';
+
+    let projText = '';
+    if (active.projectedRemAtReset !== null) {
+      if (active.projectedRemAtReset >= 0) {
+        projText = `Proj. <strong>~${active.projectedRemAtReset}% left</strong> at reset`;
+      } else {
+        projText = `Proj. <strong>exhausted early</strong> at current pace`;
+      }
+    }
+
+    sec.innerHTML = `
+      <div class="insight-hdr">
+        <span class="insight-kicker">${esc(gShort)} Weekly Pace</span>
+        <span class="pace-badge ${esc(active.status)}">${esc(badgeLabel)}</span>
+      </div>
+      <div class="pace-track-wrap" title="Bar = quota used (${active.usedPct}%) · Marker = week elapsed (${active.elapsedPct}%)">
+        <div class="pace-track">
+          <div class="pace-used" style="width:${active.usedPct}%; background:${fillColor}"></div>
+          <div class="pace-marker" style="left:${active.elapsedPct}%"></div>
+        </div>
+      </div>
+      <div class="pace-meta">
+        <span><strong>${active.usedPct}%</strong> used vs <strong>${active.elapsedPct}%</strong> of week</span>
+        <span>${projText}</span>
+      </div>
+    `;
+  }
+
+  function updateActivityReadout(win) {
+    const el = $('activity-readout');
+    if (!win) {
+      el.textContent = '';
+      return;
+    }
+    if (hoveredBarIdx !== null && win.buckets?.[hoveredBarIdx]) {
+      const b = win.buckets[hoveredBarIdx];
+      el.textContent = `${b.fullLabel} · ${formatTokens(b.fresh)} tok · ${b.turns} turns`;
+    } else {
+      el.textContent = `${formatTokens(win.freshTokens)} fresh · ${win.totalTurns} turns`;
+    }
+  }
+
+  function renderActivityChart(win) {
+    const wrap = $('activity-chart');
+    updateActivityReadout(win);
+
+    if (!win || !win.buckets?.length) {
+      wrap.innerHTML = `<div class="chart-empty">No local activity in this window.</div>`;
+      return;
+    }
+
+    const buckets = win.buckets;
+    const vals = buckets.map((b) => (activityMetric === 'turns' ? b.turns : b.fresh));
+    const maxVal = Math.max(1, ...vals);
+    const hasAny = vals.some((v) => v > 0);
+
+    if (!hasAny) {
+      wrap.innerHTML = `<div class="chart-empty">No model turns recorded in the last ${esc(activeRange)}.</div>`;
+      return;
+    }
+
+    const W = 340;
+    const H = 88;
+    const padT = 8;
+    const padB = 18;
+    const plotH = H - padT - padB;
+    const n = buckets.length;
+    const slotW = W / n;
+    const barGap = n > 12 ? 2.5 : 8;
+    const barW = Math.max(4, slotW - barGap);
+
+    const gridYs = [0.5, 1.0].map((f) => {
+      const y = (padT + plotH * (1 - f)).toFixed(1);
+      return `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="currentColor" stroke-opacity="0.07" stroke-dasharray="2 3"/>`;
+    }).join('');
+
+    const bars = buckets.map((b, i) => {
+      const v = vals[i];
+      const frac = v / maxVal;
+      const bh = v > 0 ? Math.max(3, frac * plotH) : 1.5;
+      const x = (i * slotW + (slotW - barW) / 2).toFixed(1);
+      const y = (padT + plotH - bh).toFixed(1);
+      const isActive = hoveredBarIdx === i;
+      const fill = v === 0
+        ? 'currentColor'
+        : isActive
+          ? 'var(--primary)'
+          : 'var(--s0)';
+      const opacity = v === 0 ? 0.1 : (hoveredBarIdx !== null && !isActive ? 0.42 : 0.88);
+      const showLbl = n <= 7 || i % 6 === 0 || i === n - 1;
+      const lblX = (i * slotW + slotW / 2).toFixed(1);
+
+      return `
+        <g class="bar-hit" data-bar-idx="${i}">
+          <rect x="${(i * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent"/>
+          <rect class="bar-rect" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${fill}" fill-opacity="${opacity}"/>
+          ${showLbl ? `<text x="${lblX}" y="${H - 3}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.5">${esc(b.label)}</text>` : ''}
+        </g>
+      `;
+    }).join('');
+
+    wrap.innerHTML = `
+      <svg class="bar-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Activity bar chart">
+        ${gridYs}
+        <line x1="0" y1="${padT + plotH}" x2="${W}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.14"/>
+        ${bars}
+      </svg>
+    `;
+  }
+
+  function renderModelMix(win) {
+    const pill = $('cache-pill');
+    const bar = $('model-mix-bar');
+    const list = $('model-mix-list');
+
+    if (!win || !win.models?.length) {
+      pill.textContent = '';
+      bar.innerHTML = '';
+      list.innerHTML = `<div class="chart-empty">No model activity in the last ${esc(activeRange)}.</div>`;
+      return;
+    }
+
+    pill.textContent = `${win.cacheHitPct}% cache hit`;
+    pill.title = `${formatTokens(win.cacheReadTokens)} cached vs ${formatTokens(win.inputTokens)} uncached input`;
+
+    const models = win.models.slice(0, 6);
+    bar.innerHTML = models
+      .map((m, i) => {
+        const col = SERIES_COLORS[i % SERIES_COLORS.length];
+        const dim = hoveredModelId && hoveredModelId !== m.id ? ' dim' : '';
+        return `<div class="mix-seg${dim}" data-model-id="${esc(m.id)}" style="width:${Math.max(1.5, m.sharePct)}%; background:${col}" title="${esc(m.label)}: ${m.sharePct}% (${formatTokens(m.fresh)} tokens)"></div>`;
+      })
+      .join('');
+
+    list.innerHTML = models
+      .map((m, i) => {
+        const col = SERIES_COLORS[i % SERIES_COLORS.length];
+        return `
+          <div class="mix-row" data-model-id="${esc(m.id)}">
+            <span class="mix-dot" style="background:${col}"></span>
+            <span class="mix-name" title="${esc(m.id)}">${esc(m.label)}</span>
+            <span class="mix-share">${m.sharePct >= 1 ? Math.round(m.sharePct) + '%' : '<1%'}</span>
+            <span class="mix-tok">${esc(formatTokens(m.fresh))}</span>
+            <span class="mix-turns">${m.turns}t</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function renderQuotaCurve(history, usage, mode) {
+    const sec = $('quota-curve-section');
+    const metaEl = $('quota-curve-meta');
+    const wrap = $('quota-curve-chart');
+
+    const cutoff = Date.now() - (activeRange === '7d' ? 7 * 86400000 : 86400000);
+    const pts = history.filter((e) => Date.parse(e.ts) >= cutoff);
+
+    if (pts.length < 2) {
+      sec.classList.add('hidden');
+      return;
+    }
+    sec.classList.remove('hidden');
+    metaEl.textContent = `${pts.length} snapshots · ${mode === 'used' ? 'Used %' : 'Left %'}`;
+
+    const W = 340;
+    const H = 74;
+    const padL = 24;
+    const padR = 6;
+    const padT = 6;
+    const padB = 14;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const times = pts.map((p) => Date.parse(p.ts));
+    const minT = times[0];
+    const maxT = Math.max(times[times.length - 1], minT + 1000);
+    const xOf = (t) => padL + ((t - minT) / (maxT - minT)) * plotW;
+    const yOf = (v) => padT + (1 - Math.max(0, Math.min(1, v))) * plotH;
+
+    const series = [];
+    let ci = 0;
+    for (const g of usage.groups || []) {
+      for (const b of g.buckets || []) {
+        series.push({
+          id: b.id,
+          label: `${shortGroupName(g.name)} ${b.window === 'weekly' ? 'Wk' : b.window}`,
+          color: SERIES_COLORS[ci % SERIES_COLORS.length],
+        });
+        ci += 1;
+      }
+    }
+
+    const grid = [0, 0.5, 1].map((v) => {
+      const y = yOf(v).toFixed(1);
+      return `
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="2 3"/>
+        <text x="${padL - 4}" y="${Number(y) + 3}" text-anchor="end" font-size="8.5" fill="currentColor" opacity="0.45">${Math.round(v * 100)}</text>
+      `;
+    }).join('');
+
+    const paths = series.map((s) => {
+      const coords = [];
+      for (let i = 0; i < pts.length; i++) {
+        const rem = pts[i].buckets?.[s.id];
+        if (typeof rem !== 'number') continue;
+        coords.push([xOf(times[i]), yOf(mode === 'used' ? 1 - rem : rem)]);
+      }
+      if (coords.length < 2) return '';
+      const d = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+      const last = coords[coords.length - 1];
+      return `
+        <path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.2" fill="${s.color}"/>
+      `;
+    }).join('');
+
+    const multiDay = (maxT - minT) > 20 * 3600000;
+    const fmtAxis = (ms) => {
+      const d = new Date(ms);
+      return multiDay
+        ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+        : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    };
+    const startLbl = fmtAxis(minT);
+    const endLbl = fmtAxis(maxT);
+
+    wrap.innerHTML = `
+      <svg class="curve-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Recorded quota curve">
+        ${grid}
+        ${paths}
+        <text x="${padL}" y="${H - 2}" font-size="8.5" fill="currentColor" opacity="0.5">${esc(startLbl)}</text>
+        <text x="${W - padR}" y="${H - 2}" text-anchor="end" font-size="8.5" fill="currentColor" opacity="0.5">${esc(endLbl)}</text>
+      </svg>
+      <div class="curve-legend">
+        ${series.map((s) => `<span class="curve-legend-item"><span class="curve-swatch" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('')}
+      </div>
+    `;
+  }
+
+  // ---------- Settings Drawer ----------
+  function syncSettingsDrawer(usage, settings, meta, payload) {
+    const hudBtn = $('drawer-hud-btn');
+    const resetBtn = $('reset-pos-btn');
+    if (meta?.platform !== 'darwin' || !meta?.widgetAvailable) {
+      hudBtn.disabled = true;
+      hudBtn.classList.remove('on');
+      hudBtn.textContent = 'macOS only';
+      resetBtn.disabled = true;
+    } else {
+      const on = Boolean(settings?.widgetEnabled);
+      hudBtn.disabled = false;
+      hudBtn.classList.toggle('on', on);
+      hudBtn.textContent = on ? 'On' : 'Off';
+      resetBtn.disabled = !settings?.widgetPosition;
+    }
+
+    const mode = settings?.displayMode === 'used' ? 'used' : 'remaining';
+    $('mode-remaining').classList.toggle('active', mode === 'remaining');
+    $('mode-used').classList.toggle('active', mode === 'used');
+
+    document.querySelectorAll('.poll-btn').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.poll) === Number(settings?.pollIntervalSec || 120));
+    });
+
+    if (usage?.groups) {
+      const sel = $('select-primary');
+      const opts = [{ value: 'lowest-weekly', label: 'Lowest Weekly' }];
+      for (const g of usage.groups) {
+        for (const b of g.buckets || []) {
+          const w = b.window === 'weekly' ? 'Weekly' : b.window === '5h' ? '5-Hour' : b.window;
+          opts.push({ value: b.id, label: `${shortGroupName(g.name)} · ${w}` });
+        }
+      }
+      const sig = opts.map((o) => o.value).join('|');
+      if (sel.dataset.sig !== sig) {
+        sel.dataset.sig = sig;
+        sel.innerHTML = opts.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+      }
+      const pref = settings?.primaryBucketId;
+      sel.value = opts.some((o) => o.value === pref) ? pref : opts[0].value;
+    }
+
+    $('diag-path').textContent = meta?.agyBin || 'agy';
+    if (rawOpen) {
+      $('raw-json').textContent = JSON.stringify({ usage, settings, insights: payload.insights, meta }, null, 2);
+    }
+  }
+
+  // ---------- Event wiring ----------
+  $('refresh-btn').addEventListener('click', () => loadUsage(true));
+
+  $('settings-btn').addEventListener('click', () => {
+    settingsOpen = !settingsOpen;
+    $('settings-btn').classList.toggle('active', settingsOpen);
+    $('settings-btn').setAttribute('aria-pressed', String(settingsOpen));
+    $('settings-drawer').classList.toggle('hidden', !settingsOpen);
+    if (settingsOpen && latestPayload) {
+      syncSettingsDrawer(latestPayload.usage, latestPayload.settings, latestPayload.meta, latestPayload);
+    }
+  });
+
+  document.querySelectorAll('.range-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeRange = btn.dataset.range;
+      hoveredBarIdx = null;
+      hoveredModelId = null;
+      document.querySelectorAll('.range-btn').forEach((b) =>
+        b.classList.toggle('active', b.dataset.range === activeRange)
+      );
+      if (latestPayload?.usage) {
+        renderInsights(
+          latestPayload.insights,
+          latestPayload.history || [],
+          latestPayload.usage,
+          latestPayload.settings?.displayMode || 'remaining'
+        );
+      }
+    });
+  });
+
+  document.querySelectorAll('.metric-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activityMetric = btn.dataset.metric;
+      hoveredBarIdx = null;
+      document.querySelectorAll('.metric-btn').forEach((b) =>
+        b.classList.toggle('active', b.dataset.metric === activityMetric)
+      );
+      if (latestPayload?.insights) {
+        renderActivityChart(latestPayload.insights.windows?.[activeRange]);
+      }
+    });
+  });
+
+  // Activity bar hover inspection (in-place attribute update, no DOM rebuild)
+  function applyBarHoverStyles() {
+    const win = latestPayload?.insights?.windows?.[activeRange];
+    updateActivityReadout(win);
+    $('activity-chart').querySelectorAll('[data-bar-idx]').forEach((g) => {
+      const idx = Number(g.dataset.barIdx);
+      const rect = g.querySelector('.bar-rect');
+      if (!rect) return;
+      const b = win?.buckets?.[idx];
+      const v = b ? (activityMetric === 'turns' ? b.turns : b.fresh) : 0;
+      const isActive = hoveredBarIdx === idx;
+      rect.setAttribute('fill', v === 0 ? 'currentColor' : isActive ? 'var(--primary)' : 'var(--s0)');
+      rect.setAttribute('fill-opacity', String(v === 0 ? 0.1 : hoveredBarIdx !== null && !isActive ? 0.42 : 0.88));
+    });
+  }
+
+  $('activity-chart').addEventListener('mouseover', (e) => {
+    const g = e.target.closest('[data-bar-idx]');
+    if (!g || !latestPayload?.insights) return;
+    const idx = Number(g.dataset.barIdx);
+    if (hoveredBarIdx !== idx) {
+      hoveredBarIdx = idx;
+      applyBarHoverStyles();
+    }
+  });
+  $('activity-chart').addEventListener('mouseleave', () => {
+    if (hoveredBarIdx !== null && latestPayload?.insights) {
+      hoveredBarIdx = null;
+      applyBarHoverStyles();
+    }
+  });
+
+  // Model mix hover cross-highlighting (in-place class toggle, no DOM rebuild)
+  function applyModelHoverStyles() {
+    $('model-mix-bar').querySelectorAll('.mix-seg').forEach((seg) => {
+      seg.classList.toggle('dim', Boolean(hoveredModelId && seg.dataset.modelId !== hoveredModelId));
+    });
+  }
+
+  function bindModelHover(container) {
+    container.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-model-id]');
+      if (!el || !latestPayload?.insights) return;
+      const id = el.dataset.modelId;
+      if (hoveredModelId !== id) {
+        hoveredModelId = id;
+        applyModelHoverStyles();
+      }
+    });
+    container.addEventListener('mouseleave', () => {
+      if (hoveredModelId !== null && latestPayload?.insights) {
+        hoveredModelId = null;
+        applyModelHoverStyles();
+      }
+    });
+  }
+  bindModelHover($('model-mix-bar'));
+  bindModelHover($('model-mix-list'));
+
+  $('ledger-view').addEventListener('click', (e) => {
+    const resetEl = e.target.closest('[data-toggle-reset]');
+    if (resetEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      const cur = latestPayload?.settings?.resetFormat === 'date' ? 'date' : 'relative';
+      saveSettings({ resetFormat: cur === 'date' ? 'relative' : 'date' });
+      return;
+    }
+    const btn = e.target.closest('[data-row-id]');
+    if (!btn || !latestPayload?.usage) return;
+    const id = btn.dataset.rowId;
+    if (expandedRows.has(id)) expandedRows.delete(id);
+    else expandedRows.add(id);
+    renderLedger(
+      latestPayload.usage,
+      latestPayload.settings?.displayMode || 'remaining',
+      latestPayload.burnRates || {}
+    );
+  });
+
+  $('drawer-hud-btn').addEventListener('click', () => {
+    const cur = Boolean(latestPayload?.settings?.widgetEnabled);
+    saveSettings({ widgetEnabled: !cur });
+  });
+
+  $('footer-hud-btn').addEventListener('click', () => {
+    const cur = Boolean(latestPayload?.settings?.widgetEnabled);
+    saveSettings({ widgetEnabled: !cur });
+  });
+
+  $('mode-remaining').addEventListener('click', () => saveSettings({ displayMode: 'remaining' }));
+  $('mode-used').addEventListener('click', () => saveSettings({ displayMode: 'used' }));
+
+  document.querySelectorAll('.poll-btn').forEach((btn) => {
+    btn.addEventListener('click', () => saveSettings({ pollIntervalSec: Number(btn.dataset.poll) }));
+  });
+
+  $('select-primary').addEventListener('change', (e) => {
+    saveSettings({ primaryBucketId: e.target.value });
+  });
+
+  $('reset-pos-btn').addEventListener('click', () => saveSettings({ widgetPosition: null }));
+
+  $('raw-toggle-btn').addEventListener('click', () => {
+    rawOpen = !rawOpen;
+    $('raw-toggle-btn').textContent = rawOpen ? 'Raw JSON ▾' : 'Raw JSON ▸';
+    $('raw-drawer').classList.toggle('hidden', !rawOpen);
+    if (rawOpen && latestPayload) {
+      $('raw-json').textContent = JSON.stringify(
+        { usage: latestPayload.usage, settings: latestPayload.settings, insights: latestPayload.insights, meta: latestPayload.meta },
+        null,
+        2
+      );
+    }
+  });
+
+  $('copy-raw-btn').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('raw-json').textContent || '');
+      $('copy-raw-btn').textContent = 'Copied';
+      setTimeout(() => { $('copy-raw-btn').textContent = 'Copy'; }, 1400);
+    } catch {
+      // clipboard blocked
+    }
+  });
+
+  // Live 1s relative ticker (paused when pane is hidden)
+  setInterval(() => {
+    if (document.hidden || !latestPayload) return;
+    if (!latestPayload.meta?.refreshing) {
+      $('updated-ago').textContent = formatCompactAgo(latestPayload.meta?.lastUpdated);
+    }
+    const isDate = latestPayload.settings?.resetFormat === 'date';
+    document.querySelectorAll('[data-countdown]').forEach((el) => {
+      const iso = el.getAttribute('data-countdown');
+      if (!iso) return;
+      if (el.hasAttribute('data-toggle-reset') && isDate) return;
+      const prefix = el.getAttribute('data-countdown-prefix') || '';
+      el.textContent = prefix + formatCompactCountdown(iso);
+    });
+  }, 1000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) loadUsage(false);
+  });
+
+  loadUsage(false);
+  setInterval(() => {
+    if (!document.hidden) loadUsage(false);
+  }, UI_POLL_MS);
+})();

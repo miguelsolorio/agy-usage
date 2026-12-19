@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; child-src 'none'">
+  <title>Antigravity Usage</title>
+  <script src="/preload.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:ROND,opsz,slnt,wdth,wght@0..100,6..144,-10..0,92..100,100..1000&family=Google+Sans+Code:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="shell">
+    <!-- Single 38px utility header -->
+    <header class="header">
+      <div class="header-left">
+        <img src="/logo.png" alt="Antigravity" class="brand-logo" width="16" height="16">
+        <h1 class="title">Usage</h1>
+        <span id="updated-ago" class="updated-ago">…</span>
+        <span id="stale-dot" class="stale-dot hidden" title="Stale data"></span>
+      </div>
+      <div class="header-right">
+        <div class="seg" role="group" aria-label="Insights time window">
+          <button type="button" class="seg-btn range-btn" data-range="24h">24h</button>
+          <button type="button" class="seg-btn range-btn active" data-range="7d">7d</button>
+        </div>
+        <button id="refresh-btn" type="button" class="hdr-btn icon" title="Refresh quota now" aria-label="Refresh quota now">
+          <svg class="refresh-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.62"/>
+            <path d="M13.5 2.75v2.75h-2.75"/>
+          </svg>
+        </button>
+        <button id="settings-btn" type="button" class="hdr-btn icon" aria-pressed="false" title="Settings & raw telemetry" aria-label="Settings">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.2"/>
+            <path d="M12.9 9.7a1.1 1.1 0 0 0 .22 1.2l.04.04a1.3 1.3 0 1 1-1.84 1.84l-.04-.04a1.1 1.1 0 0 0-1.2-.22 1.1 1.1 0 0 0-.67 1.01v.12a1.3 1.3 0 1 1-2.6 0v-.06a1.1 1.1 0 0 0-.72-1.01 1.1 1.1 0 0 0-1.2.22l-.04.04a1.3 1.3 0 1 1-1.84-1.84l.04-.04a1.1 1.1 0 0 0 .22-1.2 1.1 1.1 0 0 0-1.01-.67h-.12a1.3 1.3 0 1 1 0-2.6h.06a1.1 1.1 0 0 0 1.01-.72 1.1 1.1 0 0 0-.22-1.2l-.04-.04a1.3 1.3 0 1 1 1.84-1.84l.04.04a1.1 1.1 0 0 0 1.2.22h.05a1.1 1.1 0 0 0 .67-1.01v-.12a1.3 1.3 0 1 1 2.6 0v.06a1.1 1.1 0 0 0 .67 1.01 1.1 1.1 0 0 0 1.2-.22l.04-.04a1.3 1.3 0 1 1 1.84 1.84l-.04.04a1.1 1.1 0 0 0-.22 1.2v.05a1.1 1.1 0 0 0 1.01.67h.12a1.3 1.3 0 1 1 0 2.6h-.06a1.1 1.1 0 0 0-1.01.67Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+      <!-- Compact pop-out Settings Drawer (hidden by default) -->
+      <section id="settings-drawer" class="drawer hidden" aria-label="Preferences">
+        <div class="drawer-row">
+          <span class="drawer-label">Floating HUD</span>
+          <button id="drawer-hud-btn" type="button" class="pill-toggle">On</button>
+        </div>
+        <div class="drawer-row">
+          <span class="drawer-label">Display</span>
+          <div class="seg" role="group" aria-label="Display mode">
+            <button id="mode-remaining" type="button" class="seg-btn active" data-mode="remaining">Left</button>
+            <button id="mode-used" type="button" class="seg-btn" data-mode="used">Used</button>
+          </div>
+        </div>
+        <div class="drawer-row">
+          <span class="drawer-label">HUD Bar</span>
+          <select id="select-primary" class="mini-select" aria-label="HUD bar metric"></select>
+        </div>
+        <div class="drawer-row">
+          <span class="drawer-label">Poll</span>
+          <div class="seg" role="group" aria-label="Poll interval">
+            <button type="button" class="seg-btn poll-btn" data-poll="60">1m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="120">2m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="300">5m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="600">10m</button>
+          </div>
+        </div>
+        <div class="drawer-actions">
+          <button id="reset-pos-btn" type="button" class="text-btn">Reset HUD position</button>
+          <button id="raw-toggle-btn" type="button" class="text-btn">Raw JSON ▸</button>
+        </div>
+        <div id="raw-drawer" class="raw-drawer hidden">
+          <div class="raw-head">
+            <span id="diag-path" class="diag-path"></span>
+            <button id="copy-raw-btn" type="button" class="text-btn">Copy</button>
+          </div>
+          <pre id="raw-json" class="raw-pre"></pre>
+        </div>
+      </section>
+
+      <!-- Loading skeleton -->
+      <div id="loading-view" class="skel-list">
+        <div class="skel-row"><span class="skel skel-lbl"></span><span class="skel skel-bar"></span><span class="skel skel-num"></span></div>
+        <div class="skel-row"><span class="skel skel-lbl"></span><span class="skel skel-bar"></span><span class="skel skel-num"></span></div>
+        <div class="skel-row"><span class="skel skel-lbl"></span><span class="skel skel-bar"></span><span class="skel skel-num"></span></div>
+        <div class="skel-row"><span class="skel skel-lbl"></span><span class="skel skel-bar"></span><span class="skel skel-num"></span></div>
+      </div>
+
+      <!-- Telemetry Ledger -->
+      <div id="ledger-view" class="ledger hidden"></div>
+
+      <!-- High-Density Insights Charts -->
+      <div id="insights-view" class="insights hidden">
+        <!-- 1. Weekly Pace & Runway -->
+        <section id="pace-section" class="insight-block hidden" aria-label="Weekly quota pacing"></section>
+
+        <!-- 2. Activity Bar Chart (Hourly 24h / Daily 7d) -->
+        <section class="insight-block" aria-label="Token activity">
+          <div class="insight-hdr">
+            <span class="insight-kicker">Activity</span>
+            <span id="activity-readout" class="insight-readout"></span>
+            <div class="seg" role="group" aria-label="Activity metric">
+              <button type="button" class="seg-btn metric-btn active" data-metric="fresh">Tokens</button>
+              <button type="button" class="seg-btn metric-btn" data-metric="turns">Turns</button>
+            </div>
+          </div>
+          <div id="activity-chart" class="chart-wrap"></div>
+        </section>
+
+        <!-- 3. Model Mix & Cache Efficiency -->
+        <section class="insight-block" aria-label="Model mix">
+          <div class="insight-hdr">
+            <span class="insight-kicker">Model Mix</span>
+            <span id="cache-pill" class="cache-pill"></span>
+          </div>
+          <div id="model-mix-bar" class="mix-bar"></div>
+          <div id="model-mix-list" class="mix-list"></div>
+        </section>
+
+        <!-- 4. Recorded Quota Trajectory (shown once >=2 history snapshots exist) -->
+        <section id="quota-curve-section" class="insight-block hidden" aria-label="Quota trajectory">
+          <div class="insight-hdr">
+            <span class="insight-kicker">Quota Curve</span>
+            <span id="quota-curve-meta" class="insight-readout"></span>
+          </div>
+          <div id="quota-curve-chart" class="chart-wrap"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Quiet 1-line footer -->
+    <footer class="footer">
+      <span class="footer-hint">Click any row for details</span>
+      <button id="footer-hud-btn" type="button" class="footer-hud" title="Toggle on-screen HUD">
+        <span>HUD</span>
+        <span id="footer-hud-dot" class="hud-dot"></span>
+        <span id="footer-hud-label">On</span>
+      </button>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
