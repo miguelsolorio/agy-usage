@@ -45,7 +45,6 @@ rsync -a --delete \
   --exclude '.git' \
   --exclude '.DS_Store' \
   --exclude '.gitignore' \
-  --exclude 'README.md' \
   --exclude 'scripts' \
   --exclude 'assets/screenshots' \
   --exclude 'sidecars/usage_monitor/test' \

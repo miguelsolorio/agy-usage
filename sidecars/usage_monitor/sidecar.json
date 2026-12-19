@@ -2,11 +2,11 @@
   "command": "node",
   "args": ["main.mjs"],
   "restart_policy": "always",
-  "display_name": "Antigravity Usage",
-  "description": "Live Antigravity weekly and 5-hour quota monitor with a floating macOS on-screen HUD and full-stats side panel.",
+  "display_name": "Usage Monitor",
+  "description": "Live weekly and 5-hour quota monitor with a floating macOS on-screen HUD and full-stats side panel.",
   "has_web_ui": true,
   "ui_config": {
-    "display_name": "Antigravity Usage",
+    "display_name": "Usage Monitor",
     "views": [
       {
         "path": "/",

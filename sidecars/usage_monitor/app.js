@@ -426,12 +426,22 @@
       fBtn.setAttribute('aria-pressed', 'false');
       fDot.classList.remove('on');
       fLbl.textContent = 'N/A';
+      fBtn.title = meta?.platform === 'darwin'
+        ? 'Install Xcode Command Line Tools (xcode-select --install) to enable the macOS HUD'
+        : 'Floating HUD is available on macOS';
+    } else if (meta?.widgetBuilding) {
+      fBtn.disabled = true;
+      fBtn.setAttribute('aria-pressed', 'true');
+      fDot.classList.remove('on');
+      fLbl.textContent = 'Building…';
+      fBtn.title = 'Compiling native macOS HUD widget (first run only)';
     } else {
       fBtn.disabled = false;
       const on = Boolean(settings?.widgetEnabled);
       fBtn.setAttribute('aria-pressed', String(on));
       fDot.classList.toggle('on', on);
       fLbl.textContent = on ? 'On' : 'Off';
+      fBtn.title = 'Toggle on-screen HUD';
     }
 
     if (!usage) {
@@ -957,7 +967,13 @@
       hudBtn.disabled = true;
       hudBtn.classList.remove('on');
       hudBtn.setAttribute('aria-pressed', 'false');
-      hudBtn.textContent = 'macOS only';
+      hudBtn.textContent = meta?.platform === 'darwin' ? 'Needs Xcode CLI' : 'macOS only';
+      resetBtn.disabled = true;
+    } else if (meta?.widgetBuilding) {
+      hudBtn.disabled = true;
+      hudBtn.classList.remove('on');
+      hudBtn.setAttribute('aria-pressed', 'true');
+      hudBtn.textContent = 'Building…';
       resetBtn.disabled = true;
     } else {
       const on = Boolean(settings?.widgetEnabled);

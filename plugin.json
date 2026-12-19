@@ -1,14 +1,21 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-usage",
-  "displayName": "Antigravity Usage",
+  "displayName": "Usage Monitor",
   "version": "1.0.0",
-  "description": "High-density Antigravity quota monitor with an in-app macOS floating weekly HUD (hover for full details) and a sidecar panel featuring live limits, weekly pace projection, token activity, model mix, and quota trajectory charts.",
+  "description": "Live quota monitor with a floating macOS HUD and telemetry side panel showing weekly pace, token activity, model mix, and quota history.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Show my current Antigravity usage stats",
-    "Open the Antigravity Usage side panel",
+    "Open the Usage Monitor side panel",
     "Summarize my weekly and 5-hour quota remaining"
   ],
+  "author": {
+    "name": "Miguel Solorio",
+    "url": "https://github.com/miguelsolorio"
+  },
+  "homepage": "https://github.com/miguelsolorio/agy-usage",
+  "repository": "https://github.com/miguelsolorio/agy-usage",
+  "license": "MIT",
   "keywords": ["usage", "quota", "limits", "sidecar", "hud", "telemetry", "monitor"]
 }

@@ -41,6 +41,7 @@ mkdirSync(DATA_DIR, { recursive: true });
 const SETTINGS_PATH = join(DATA_DIR, 'settings.json');
 const HISTORY_PATH = join(DATA_DIR, 'history.jsonl');
 const WIDGET_BIN = join(__dirname, 'bin', 'agy-usage-widget');
+const WIDGET_SRC = join(__dirname, 'widget', 'UsageWidget.swift');
 const LOGO_PNG = join(PLUGIN_ROOT, 'assets', 'antigravity-logo.png');
 const AGY_BIN = resolveAgyBinary();
 const BOOT_ID = `${process.pid}-${Date.now().toString(36)}`;
@@ -70,6 +71,8 @@ function getDownsampledHistory() {
 
 const widget = createWidgetSupervisor({
   widgetBin: WIDGET_BIN,
+  widgetSrc: WIDGET_SRC,
+  dataDir: DATA_DIR,
   logoPng: LOGO_PNG,
   getSettings: () => settings,
   getStatePayload: () => ({
@@ -89,6 +92,9 @@ const widget = createWidgetSupervisor({
     } else if (!visible) {
       poller.pauseIfInactive();
     }
+  },
+  onStatusChange: () => {
+    poller.bumpVersion();
   },
   onAction: (msg) => handleWidgetAction(msg),
 });
@@ -215,6 +221,7 @@ function buildMeta() {
     agyBin: AGY_BIN,
     platform: process.platform,
     widgetAvailable: widget.canRun(),
+    widgetBuilding: widget.isBuilding(),
     widgetRunning: widget.isRunning(),
     dataDir: DATA_DIR,
   };

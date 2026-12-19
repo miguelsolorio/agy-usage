@@ -55,7 +55,11 @@ export function createHotReloader({
     join(assetsDir, 'antigravity-logo.png'),
     join(assetsDir, 'gemini-logo.svg'),
   ];
-  const widgetFiles = [widgetBin, join(assetsDir, 'antigravity-logo.png')];
+  const widgetFiles = [
+    widgetBin,
+    join(sidecarDir, 'widget', 'UsageWidget.swift'),
+    join(assetsDir, 'antigravity-logo.png'),
+  ];
 
   function computeBackendHash() {
     const files = [join(sidecarDir, 'main.mjs'), ...listMjsFiles(libDir)];
@@ -119,7 +123,7 @@ export function createHotReloader({
   }
 
   function start() {
-    const watchDirs = [...new Set([sidecarDir, libDir, dirname(widgetBin), assetsDir])];
+    const watchDirs = [...new Set([sidecarDir, libDir, dirname(widgetBin), join(sidecarDir, 'widget'), assetsDir])];
     for (const dir of watchDirs) {
       if (!existsSync(dir)) continue;
       try {
