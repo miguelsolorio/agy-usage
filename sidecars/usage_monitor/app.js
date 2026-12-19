@@ -306,6 +306,26 @@
     return `<span class="group-accent" style="background:${accent}"></span>`;
   }
 
+  function renderQuotaBar(frac, remFraction, barStyle) {
+    const pct = Math.round(frac * 100);
+    const h = healthClass(remFraction);
+    if (barStyle === 'ticks') {
+      const totalTicks = 32;
+      const litCount = frac <= 0 ? 0 : Math.min(totalTicks, Math.max(1, Math.round(frac * totalTicks)));
+      let segs = '';
+      for (let i = 0; i < totalTicks; i++) {
+        segs += `<span class="tick-seg${i < litCount ? ` lit ${h}` : ''}"></span>`;
+      }
+      return `<div class="tick-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">${segs}</div>`;
+    }
+    const monoClass = barStyle === 'mono' ? ' mono' : '';
+    return `
+      <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="bar-fill${monoClass} ${h}" style="width:${(frac * 100).toFixed(2)}%"></div>
+      </div>
+    `;
+  }
+
   // ---------- Telemetry Ledger ----------
   function renderLedger(usage, mode, burnRates) {
     const ledger = $('ledger-view');
@@ -318,7 +338,7 @@
           .map((b) => {
             const frac = displayFrac(b, mode);
             const pct = Math.round(frac * 100);
-            const h = healthClass(b.remaining_fraction);
+            const barStyle = latestPayload?.settings?.barStyle || 'classic';
             const winLbl = b.window === 'weekly' ? 'Weekly limit' : b.window === '5h' ? '5-hour limit' : b.name;
             const open = expandedRows.has(b.id);
             const exactMain = mode === 'used'
@@ -334,21 +354,21 @@
             const chipsHtml = (g.models || []).map((m) => `<span class="chip">${esc(m)}</span>`).join('');
 
             const resetFormat = latestPayload?.settings?.resetFormat === 'date' ? 'date' : 'relative';
+            const useGlyph = barStyle === 'ticks' || barStyle === 'mono';
+            const resetPrefix = useGlyph ? '↺ ' : 'Resets in ';
             const resetLabel = resetFormat === 'date'
-              ? formatResetShort(b.reset_time)
-              : `Resets in ${formatCompactCountdown(b.reset_time)}`;
+              ? (useGlyph ? `↺ ${formatResetShort(b.reset_time).replace(/^Resets\s+/i, '')}` : formatResetShort(b.reset_time))
+              : `${resetPrefix}${formatCompactCountdown(b.reset_time)}`;
             return `
               <div class="row-wrap">
                 <button type="button" class="row-btn" data-row-id="${esc(b.id)}" aria-expanded="${open}">
                   <div class="row-top">
                     <span class="row-lbl">${esc(winLbl)}</span>
-                    <span class="row-reset" data-toggle-reset="1" data-countdown-prefix="Resets in " data-countdown="${esc(b.reset_time || '')}" title="Click to toggle time left / reset date">${esc(resetLabel)}</span>
+                    <span class="row-reset" data-toggle-reset="1" data-countdown-prefix="${esc(resetPrefix)}" data-countdown="${esc(b.reset_time || '')}" title="Click to toggle time left / reset date">${esc(resetLabel)}</span>
                     <span class="row-pct">${pct}%</span>
                     <span class="row-chev">${open ? '▾' : '▸'}</span>
                   </div>
-                  <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
-                    <div class="bar-fill ${h}" style="width:${(frac * 100).toFixed(2)}%"></div>
-                  </div>
+                  ${renderQuotaBar(frac, b.remaining_fraction, barStyle)}
                 </button>
                 ${open ? `
                   <div class="row-detail">
@@ -682,6 +702,11 @@
     $('mode-remaining').classList.toggle('active', mode === 'remaining');
     $('mode-used').classList.toggle('active', mode === 'used');
 
+    const barStyle = settings?.barStyle || 'classic';
+    document.querySelectorAll('.style-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.barStyle === barStyle);
+    });
+
     document.querySelectorAll('.poll-btn').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.poll) === Number(settings?.pollIntervalSec || 120));
     });
@@ -847,6 +872,10 @@
 
   $('mode-remaining').addEventListener('click', () => saveSettings({ displayMode: 'remaining' }));
   $('mode-used').addEventListener('click', () => saveSettings({ displayMode: 'used' }));
+
+  document.querySelectorAll('.style-btn').forEach((btn) => {
+    btn.addEventListener('click', () => saveSettings({ barStyle: btn.dataset.barStyle }));
+  });
 
   document.querySelectorAll('.poll-btn').forEach((btn) => {
     btn.addEventListener('click', () => saveSettings({ pollIntervalSec: Number(btn.dataset.poll) }));

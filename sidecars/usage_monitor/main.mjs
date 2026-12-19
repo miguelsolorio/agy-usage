@@ -65,6 +65,7 @@ const DEFAULT_SETTINGS = {
   widgetEnabled: process.platform === 'darwin',
   displayMode: 'remaining', // 'remaining' | 'used'
   resetFormat: 'relative',  // 'relative' | 'date'
+  barStyle: 'classic',      // 'classic' | 'mono' | 'ticks'
   primaryBucketId: 'gemini-weekly', // bucket id or 'lowest-weekly'
   pollIntervalSec: 120,
   widgetPosition: null, // { rx: number, ry: number } | null
@@ -91,6 +92,7 @@ function sanitizeSettings(raw) {
   next.widgetEnabled = Boolean(raw.widgetEnabled);
   next.displayMode = raw.displayMode === 'used' ? 'used' : 'remaining';
   next.resetFormat = raw.resetFormat === 'date' ? 'date' : 'relative';
+  next.barStyle = raw.barStyle === 'ticks' || raw.barStyle === 'mono' ? raw.barStyle : 'classic';
   next.primaryBucketId =
     typeof raw.primaryBucketId === 'string' && raw.primaryBucketId.trim()
       ? raw.primaryBucketId.trim()
@@ -875,6 +877,11 @@ function handleWidgetAction(msg) {
         updateSettings({ resetFormat: msg.resetFormat });
       }
       break;
+    case 'set_bar_style':
+      if (msg.barStyle === 'classic' || msg.barStyle === 'mono' || msg.barStyle === 'ticks') {
+        updateSettings({ barStyle: msg.barStyle });
+      }
+      break;
     case 'set_primary':
       if (typeof msg.bucketId === 'string' && msg.bucketId.trim()) {
         updateSettings({ primaryBucketId: msg.bucketId.trim() });
@@ -1242,6 +1249,7 @@ app.api(
       }
       if ('displayMode' in data) patch.displayMode = data.displayMode;
       if ('resetFormat' in data) patch.resetFormat = data.resetFormat;
+      if ('barStyle' in data) patch.barStyle = data.barStyle;
       if ('primaryBucketId' in data) patch.primaryBucketId = data.primaryBucketId;
       if ('pollIntervalSec' in data) patch.pollIntervalSec = Number(data.pollIntervalSec);
       if ('widgetPosition' in data) {

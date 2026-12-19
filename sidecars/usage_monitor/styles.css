@@ -481,6 +481,30 @@ body {
 .bar-fill.warn { background: var(--warn); }
 .bar-fill.crit { background: var(--crit); }
 
+/* Monochrome smooth bar (white healthy, warm amber warn, coral crit) */
+.bar-fill.mono.ok { background: var(--fg); }
+.bar-fill.mono.warn { background: #f59e0b; }
+.bar-fill.mono.crit { background: var(--crit); }
+
+/* Vertical segmented tick meter (|||||░░░) */
+.tick-track {
+  width: 100%;
+  height: 10px;
+  display: flex;
+  align-items: stretch;
+  gap: 2.5px;
+}
+
+.tick-seg {
+  flex: 1 1 0;
+  border-radius: 2px;
+  background: var(--track);
+  transition: background-color 180ms ease;
+}
+.tick-seg.lit.ok { background: var(--fg); }
+.tick-seg.lit.warn { background: #f59e0b; }
+.tick-seg.lit.crit { background: var(--crit); }
+
 .row-detail {
   padding: 7px 6px 9px 8px;
   margin-bottom: 2px;
