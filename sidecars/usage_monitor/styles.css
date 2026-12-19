@@ -17,8 +17,8 @@
   --primary-fg: var(--primary-foreground, #ffffff);
   --error: var(--error, #dc2626);
 
-  --ok: #22c55e;
-  --warn: #eab308;
+  --ok: #10b981;
+  --warn: #f59e0b;
   --crit: #ef4444;
 
   --s0: #3b82f6;
@@ -46,8 +46,8 @@
   --fg-2: var(--secondary-foreground, #c6ccd5);
   --fg-muted: var(--muted-foreground, #8a929e);
   --border: var(--border, rgba(255, 255, 255, 0.085));
-  --ok: #4ade80;
-  --warn: #facc15;
+  --ok: #10d07a;
+  --warn: #f0b400;
   --crit: #f87171;
   --s0: #60a5fa;
   --s1: #a78bfa;
@@ -330,23 +330,27 @@ body {
   color: var(--fg-2);
 }
 
-/* Telemetry Ledger */
+/* Telemetry Ledger — Framed Cards */
 .ledger {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 .group-block {
   display: flex;
   flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 12px 10px;
 }
 
 .group-hdr {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 2px 7px;
+  padding: 0 1px 10px;
   gap: 8px;
 }
 
@@ -359,6 +363,32 @@ body {
   letter-spacing: -0.015em;
   color: var(--fg);
   line-height: 1.2;
+}
+
+.group-hdr-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-inline-btn {
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 100ms ease, background 100ms ease;
+}
+.mode-inline-btn:hover {
+  color: var(--fg);
+  background: var(--hover);
 }
 
 .group-icons {
@@ -388,12 +418,14 @@ body {
 }
 
 .rows {
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.row-wrap + .row-wrap {
-  border-top: 1px solid var(--border);
+.row-wrap {
+  display: flex;
+  flex-direction: column;
 }
 
 .row-btn {
@@ -402,7 +434,7 @@ body {
   background: transparent;
   color: inherit;
   font-family: inherit;
-  padding: 8px 3px 9px;
+  padding: 2px 1px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -417,29 +449,34 @@ body {
   width: 100%;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 5px;
   min-width: 0;
 }
 
 .row-lbl {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--fg-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
+.row-dot {
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
 .row-reset {
-  margin-left: auto;
   font-size: 11.5px;
   color: var(--fg-muted);
-  text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   border-radius: 4px;
   padding: 0 3px;
+  margin-left: -3px;
   transition: color 100ms ease, background 100ms ease;
 }
 .row-reset:hover {
@@ -448,6 +485,7 @@ body {
 }
 
 .row-pct {
+  margin-left: auto;
   font-size: 12.5px;
   font-weight: 600;
   text-align: right;
@@ -465,7 +503,7 @@ body {
 }
 
 .bar-track {
-  height: 4.5px;
+  height: 5.5px;
   width: 100%;
   border-radius: 999px;
   background: var(--track);

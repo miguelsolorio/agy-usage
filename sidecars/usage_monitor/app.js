@@ -339,7 +339,7 @@
             const frac = displayFrac(b, mode);
             const pct = Math.round(frac * 100);
             const barStyle = latestPayload?.settings?.barStyle || 'classic';
-            const winLbl = b.window === 'weekly' ? 'Weekly limit' : b.window === '5h' ? '5-hour limit' : b.name;
+            const winLbl = b.window === 'weekly' ? 'Weekly' : b.window === '5h' ? '5h' : b.name;
             const open = expandedRows.has(b.id);
             const exactMain = mode === 'used'
               ? `${formatPctExact(b.used_fraction)} used`
@@ -354,16 +354,16 @@
             const chipsHtml = (g.models || []).map((m) => `<span class="chip">${esc(m)}</span>`).join('');
 
             const resetFormat = latestPayload?.settings?.resetFormat === 'date' ? 'date' : 'relative';
-            const useGlyph = barStyle === 'ticks' || barStyle === 'mono';
-            const resetPrefix = useGlyph ? '↺ ' : 'Resets in ';
+            const resetPrefix = 'resets in ';
             const resetLabel = resetFormat === 'date'
-              ? (useGlyph ? `↺ ${formatResetShort(b.reset_time).replace(/^Resets\s+/i, '')}` : formatResetShort(b.reset_time))
+              ? `resets ${formatResetShort(b.reset_time).replace(/^Resets\s+/i, '')}`
               : `${resetPrefix}${formatCompactCountdown(b.reset_time)}`;
             return `
               <div class="row-wrap">
                 <button type="button" class="row-btn" data-row-id="${esc(b.id)}" aria-expanded="${open}">
                   <div class="row-top">
                     <span class="row-lbl">${esc(winLbl)}</span>
+                    <span class="row-dot" aria-hidden="true">·</span>
                     <span class="row-reset" data-toggle-reset="1" data-countdown-prefix="${esc(resetPrefix)}" data-countdown="${esc(b.reset_time || '')}" title="Click to toggle time left / reset date">${esc(resetLabel)}</span>
                     <span class="row-pct">${pct}%</span>
                     <span class="row-chev">${open ? '▾' : '▸'}</span>
@@ -387,6 +387,10 @@
           })
           .join('');
 
+        const modeToggleBtn = gi === 0
+          ? `<button type="button" class="mode-inline-btn" data-toggle-mode="1" title="Switch between Remaining and Used">${mode === 'used' ? 'Used' : 'Left'} <span aria-hidden="true">↑↓</span></button>`
+          : (modelCount ? `<span class="group-count">${modelCount} ${modelCount === 1 ? 'model' : 'models'}</span>` : '');
+
         return `
           <section class="group-block">
             <div class="group-hdr">
@@ -394,7 +398,7 @@
                 ${renderGroupIcon(g.name, accent)}
                 <span>${esc(shortName)}</span>
               </span>
-              ${modelCount ? `<span class="group-count">${modelCount} ${modelCount === 1 ? 'model' : 'models'}</span>` : ''}
+              <span class="group-hdr-right">${modeToggleBtn}</span>
             </div>
             <div class="rows">${rowsHtml}</div>
           </section>
@@ -840,6 +844,14 @@
   bindModelHover($('model-mix-list'));
 
   $('ledger-view').addEventListener('click', (e) => {
+    const modeEl = e.target.closest('[data-toggle-mode]');
+    if (modeEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      const cur = latestPayload?.settings?.displayMode === 'used' ? 'used' : 'remaining';
+      saveSettings({ displayMode: cur === 'used' ? 'remaining' : 'used' });
+      return;
+    }
     const resetEl = e.target.closest('[data-toggle-reset]');
     if (resetEl) {
       e.preventDefault();
