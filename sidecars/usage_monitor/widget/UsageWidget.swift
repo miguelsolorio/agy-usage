@@ -233,6 +233,62 @@ func selectPrimaryBucket(from state: StateMessage?) -> (group: UsageGroup, bucke
     return all.first
 }
 
+func makeUsageMonitorIconImage() -> NSImage {
+    let size = NSSize(width: 64, height: 64)
+    return NSImage(size: size, flipped: true) { rect in
+        let s = rect.width / 128.0
+        guard let cg = NSGraphicsContext.current?.cgContext else { return false }
+        cg.saveGState()
+        cg.scaleBy(x: s, y: s)
+
+        // Rounded squircle container with ~10% transparent margin (matches assets/logo.svg)
+        let box = NSRect(x: 12, y: 12, width: 104, height: 104)
+        let boxPath = NSBezierPath(roundedRect: box, xRadius: 25, yRadius: 25)
+        if let bgGrad = NSGradient(
+            starting: NSColor(srgbRed: 0.133, green: 0.153, blue: 0.212, alpha: 1.0),
+            ending: NSColor(srgbRed: 0.067, green: 0.078, blue: 0.110, alpha: 1.0)
+        ) {
+            bgGrad.draw(in: boxPath, angle: 45)
+        }
+        cg.saveGState()
+        boxPath.addClip()
+        if let sheen = NSGradient(
+            starting: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14),
+            ending: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.0)
+        ) {
+            sheen.draw(in: NSRect(x: 12, y: 12, width: 104, height: 56), angle: 90)
+        }
+        cg.restoreGState()
+
+        let border = NSBezierPath(roundedRect: NSRect(x: 13, y: 13, width: 102, height: 102), xRadius: 24, yRadius: 24)
+        border.lineWidth = 2.0
+        NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.16).setStroke()
+        border.stroke()
+
+        // Live status dot
+        NSColor(srgbRed: 0.063, green: 0.816, blue: 0.478, alpha: 0.22).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 88, y: 22, width: 16, height: 16)).fill()
+        NSColor(srgbRed: 0.063, green: 0.816, blue: 0.478, alpha: 1.0).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 91.5, y: 25.5, width: 9, height: 9)).fill()
+
+        // 3 stacked quota bars (amber, emerald, blue-cyan)
+        let bars: [(y: CGFloat, w: CGFloat, c1: NSColor, c2: NSColor)] = [
+            (42, 38, NSColor(srgbRed: 0.961, green: 0.620, blue: 0.043, alpha: 1), NSColor(srgbRed: 0.980, green: 0.800, blue: 0.082, alpha: 1)),
+            (63, 62, NSColor(srgbRed: 0.063, green: 0.725, blue: 0.506, alpha: 1), NSColor(srgbRed: 0.204, green: 0.827, blue: 0.600, alpha: 1)),
+            (84, 50, NSColor(srgbRed: 0.231, green: 0.510, blue: 0.965, alpha: 1), NSColor(srgbRed: 0.133, green: 0.827, blue: 0.933, alpha: 1)),
+        ]
+        for b in bars {
+            NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 28, y: b.y, width: 72, height: 11), xRadius: 5.5, yRadius: 5.5).fill()
+            let fillPath = NSBezierPath(roundedRect: NSRect(x: 28, y: b.y, width: b.w, height: 11), xRadius: 5.5, yRadius: 5.5)
+            NSGradient(starting: b.c1, ending: b.c2)?.draw(in: fillPath, angle: 0)
+        }
+
+        cg.restoreGState()
+        return true
+    }
+}
+
 func loadOfficialLogoImage() -> NSImage? {
     let args = CommandLine.arguments
     if let idx = args.firstIndex(of: "--logo"), idx + 1 < args.count {
@@ -837,7 +893,7 @@ final class PopoverContentView: NSView {
         let headerH: CGFloat = 18
         let rightX = width - padX
 
-        let logoView = NSImageView(frame: NSRect(x: padX, y: y + 1, width: 15, height: 15))
+        let logoView = NSImageView(frame: NSRect(x: padX - 1, y: y, width: 18, height: 18))
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.image = logoImage
         contentContainer.addSubview(logoView)
@@ -845,7 +901,7 @@ final class PopoverContentView: NSView {
         let brandLbl = NSTextField(labelWithString: "Usage")
         brandLbl.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         brandLbl.textColor = .labelColor
-        brandLbl.frame = NSRect(x: padX + 21, y: y + 1, width: 86, height: 16)
+        brandLbl.frame = NSRect(x: padX + 22, y: y + 1, width: 86, height: 16)
         contentContainer.addSubview(brandLbl)
 
         let refreshBtn = NSButton(title: "↻", target: self, action: #selector(refreshClicked))
@@ -1311,7 +1367,7 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         popoverPanel.hidesOnDeactivate = false
         popoverPanel.alphaValue = 0
 
-        popoverView = PopoverContentView(frame: NSRect(x: 0, y: 0, width: popoverWidthRelative, height: 180), logo: loadOfficialLogoImage())
+        popoverView = PopoverContentView(frame: NSRect(x: 0, y: 0, width: popoverWidthRelative, height: 180), logo: makeUsageMonitorIconImage())
         popoverView.onHoverChange = { [weak self] inside in
             self?.popoverHovered = inside
             self?.updateHoverState()
