@@ -175,7 +175,7 @@ body {
   padding: 10px 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .error-banner {
@@ -189,8 +189,8 @@ body {
 
 /* Pop-out settings drawer */
 .drawer {
-  padding: 9px 10px;
-  border-radius: 8px;
+  padding: 11px 12px;
+  border-radius: 10px;
   background: var(--card);
   border: 1px solid var(--border);
   display: flex;
@@ -576,21 +576,23 @@ body {
 }
 
 /* =========================================================================
- * High-Density Insights Section (zero-bloat hairline blocks)
+ * High-Density Insights Section (matching card containers)
  * ========================================================================= */
 .insights {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding-top: 4px;
+  gap: 10px;
+  padding-top: 0;
 }
 
 .insight-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 15px;
-  border-top: 1px solid var(--border);
+  padding: 11px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
 .insight-hdr {
