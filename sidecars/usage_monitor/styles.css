@@ -156,7 +156,8 @@ body {
   transition: background 110ms ease, color 110ms ease;
 }
 .hdr-btn.icon { width: 24px; padding: 0; }
-.hdr-btn:hover { background: var(--hover); color: var(--fg); }
+.hdr-btn:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.hdr-btn:disabled { opacity: 0.42; cursor: not-allowed; }
 .hdr-btn.active {
   background: var(--active);
   color: var(--fg);
@@ -343,14 +344,14 @@ body {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 11px 12px 10px;
+  padding: 11px 12px 6px;
 }
 
 .group-hdr {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1px 10px;
+  padding: 0 0 5px;
   gap: 8px;
 }
 
@@ -417,20 +418,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.shared-tag {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--fg-muted);
-  background: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 1px 6px;
-}
-
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
 }
 
 .row-wrap {
@@ -438,22 +429,33 @@ body {
   flex-direction: column;
 }
 
-.row-btn {
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  padding: 2px 1px;
+.row-card {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 7px 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   text-align: left;
   cursor: pointer;
-  border-radius: 5px;
+  border-radius: 7px;
   transition: background 100ms ease;
 }
-.row-btn:hover { background: var(--hover); }
+.row-card:hover { background: var(--hover); }
+
+.row-main-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: baseline;
+  cursor: pointer;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
 
 .row-top {
   width: 100%;
@@ -478,6 +480,9 @@ body {
 }
 
 .row-reset {
+  border: none;
+  background: transparent;
+  font-family: inherit;
   font-size: 11.5px;
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
@@ -487,6 +492,7 @@ body {
   border-radius: 4px;
   padding: 0 3px;
   margin-left: -3px;
+  cursor: pointer;
   transition: color 100ms ease, background 100ms ease;
 }
 .row-reset:hover {
@@ -773,8 +779,9 @@ body {
   grid-template-columns: 8px minmax(80px, 1fr) 40px 48px 54px;
   align-items: center;
   gap: 8px;
-  padding: 4px 2px;
-  border-radius: 4px;
+  margin: 0 -6px;
+  padding: 5px 6px;
+  border-radius: 6px;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   transition: background 100ms ease;
@@ -898,4 +905,31 @@ body {
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+/* Keyboard focus visibility */
+button:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Respect reduced-motion system preference */
+@media (prefers-reduced-motion: reduce) {
+  .hdr-btn.spinning .refresh-svg,
+  .skel {
+    animation: none;
+  }
+  .bar-fill,
+  .pace-used,
+  .bar-rect,
+  .mix-seg,
+  .mix-row,
+  .hdr-btn,
+  .mode-inline-btn,
+  .row-card,
+  .row-reset {
+    transition: none;
+  }
 }
