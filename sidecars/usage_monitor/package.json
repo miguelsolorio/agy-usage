@@ -2,5 +2,8 @@
   "name": "agy-usage-sidecar",
   "version": "1.0.0",
   "type": "module",
-  "description": "Antigravity Usage sidecar backend and macOS HUD supervisor"
+  "description": "Antigravity Usage sidecar backend and macOS HUD supervisor",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
 }

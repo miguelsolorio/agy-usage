@@ -8,8 +8,20 @@ struct StateMessage: Codable, Sendable {
     let type: String?
     let usage: UsageData?
     let settings: WidgetSettings?
+    let limits: UILimits?
     let burnRates: [String: BurnRate]?
     let meta: UsageMeta?
+}
+
+struct UILimits: Codable, Sendable {
+    let hudMinWidth: Double?
+    let hudMaxWidth: Double?
+    let hudMinHeight: Double?
+    let hudMaxHeight: Double?
+    let popoverMinWidth: Double?
+    let popoverMaxWidth: Double?
+    let healthOk: Double?
+    let healthWarn: Double?
 }
 
 struct UsageData: Codable, Sendable {
@@ -93,13 +105,15 @@ enum BarStyle: String {
     }
 }
 
-func healthColor(remaining: Double, style: BarStyle = .classic) -> NSColor {
-    if remaining > 0.50 {
+func healthColor(remaining: Double, style: BarStyle = .classic, limits: UILimits? = nil) -> NSColor {
+    let okThreshold = limits?.healthOk ?? 0.50
+    let warnThreshold = limits?.healthWarn ?? 0.20
+    if remaining > okThreshold {
         if style == .mono {
             return NSColor.labelColor.withAlphaComponent(0.92)
         }
         return NSColor(calibratedRed: 0.06, green: 0.82, blue: 0.48, alpha: 1.0) // crisp emerald
-    } else if remaining > 0.20 {
+    } else if remaining > warnThreshold {
         return NSColor(calibratedRed: 0.94, green: 0.71, blue: 0.00, alpha: 1.0) // rich golden amber
     } else {
         return NSColor(calibratedRed: 0.95, green: 0.36, blue: 0.36, alpha: 1.0) // coral red
@@ -145,12 +159,14 @@ private enum Formatters {
     }()
     static let timeOnly: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "h:mm a"
+        f.locale = Locale.autoupdatingCurrent
+        f.setLocalizedDateFormatFromTemplate("jmm")
         return f
     }()
     static let dateTime: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "MMM d, h:mm a"
+        f.locale = Locale.autoupdatingCurrent
+        f.setLocalizedDateFormatFromTemplate("MMMdjmm")
         return f
     }()
 }
@@ -236,7 +252,20 @@ func loadOfficialLogoImage() -> NSImage? {
 
 // MARK: - Antigravity Window Tracker
 
-let ANTIGRAVITY_BUNDLE_ID = "com.google.antigravity"
+func resolveAntigravityBundleID() -> String {
+    let args = CommandLine.arguments
+    if let idx = args.firstIndex(of: "--bundle-id"), idx + 1 < args.count {
+        let val = args[idx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !val.isEmpty { return val }
+    }
+    if let envVal = ProcessInfo.processInfo.environment["AGY_BUNDLE_ID"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !envVal.isEmpty {
+        return envVal
+    }
+    return "com.google.antigravity"
+}
+
+let ANTIGRAVITY_BUNDLE_ID = resolveAntigravityBundleID()
 
 struct AntigravityWindowTracker {
     /// Returns true if Antigravity is currently the active frontmost app (or our non-activating panel is active).
@@ -355,8 +384,8 @@ final class HUDCapsuleView: NSView {
     var onResizeEnd: ((NSRect) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
 
-    private let minSize = NSSize(width: 104, height: 26)
-    private let maxSize = NSSize(width: 320, height: 48)
+    var minSize = NSSize(width: 104, height: 26)
+    var maxSize = NSSize(width: 320, height: 48)
     private let edgeGrabH: CGFloat = 7
     private let edgeGrabV: CGFloat = 5
 
@@ -369,7 +398,21 @@ final class HUDCapsuleView: NSView {
     init(frame frameRect: NSRect, logo: NSImage?) {
         super.init(frame: frameRect)
         wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Antigravity usage")
         setupSubviews(logo: logo)
+    }
+
+    func applyLimits(_ limits: UILimits?) {
+        minSize = NSSize(
+            width: CGFloat(limits?.hudMinWidth ?? 104),
+            height: CGFloat(limits?.hudMinHeight ?? 26)
+        )
+        maxSize = NSSize(
+            width: CGFloat(limits?.hudMaxWidth ?? 320),
+            height: CGFloat(limits?.hudMaxHeight ?? 48)
+        )
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
@@ -592,17 +635,24 @@ final class HUDCapsuleView: NSView {
         if let primary = selectPrimaryBucket(from: state) {
             let b = primary.bucket
             let frac = (mode == "used") ? b.used_fraction : b.remaining_fraction
+            let pct = Int((frac * 100.0).rounded())
             barView.indeterminate = false
             barView.fraction = frac
-            barView.fillColor = healthColor(remaining: b.remaining_fraction, style: style)
-            pctLabel.stringValue = "\(Int((frac * 100.0).rounded()))%"
+            barView.fillColor = healthColor(remaining: b.remaining_fraction, style: style, limits: state?.limits)
+            pctLabel.stringValue = "\(pct)%"
+            let gName = resolveGroupDisplayName(primary.group)
+            let wName = b.window == "weekly" ? "Weekly" : (b.window == "5h" ? "5-hour" : b.name)
+            let modeWord = (mode == "used") ? "used" : "left"
+            setAccessibilityLabel("Antigravity usage: \(gName) \(wName), \(pct)% \(modeWord)")
         } else if state?.meta?.error != nil {
             barView.indeterminate = false
             barView.fraction = 0
             pctLabel.stringValue = "!"
+            setAccessibilityLabel("Antigravity usage: error fetching quota")
         } else {
             barView.indeterminate = true
             pctLabel.stringValue = "…"
+            setAccessibilityLabel("Antigravity usage: loading quota")
         }
 
         if state?.meta?.error != nil {
@@ -636,9 +686,14 @@ final class PopoverContentView: NSView {
     var onResizeWidth: ((CGFloat) -> Void)?
     var onResizeWidthEnd: ((CGFloat) -> Void)?
 
-    private let minPopoverW: CGFloat = 236
-    private let maxPopoverW: CGFloat = 440
+    var minPopoverW: CGFloat = 236
+    var maxPopoverW: CGFloat = 440
     private let edgeGrab: CGFloat = 7
+
+    func applyLimits(_ limits: UILimits?) {
+        minPopoverW = CGFloat(limits?.popoverMinWidth ?? 236)
+        maxPopoverW = CGFloat(limits?.popoverMaxWidth ?? 440)
+    }
     private var resizeStartMouseX: CGFloat?
     private var resizeStartWidth: CGFloat?
     private var resizeFromLeft = false
@@ -896,7 +951,7 @@ final class PopoverContentView: NSView {
 
                 let bar = UsageBarView(frame: NSRect(x: padX, y: y, width: innerW, height: barH))
                 bar.fraction = frac
-                bar.fillColor = healthColor(remaining: item.bucket.remaining_fraction, style: style)
+                bar.fillColor = healthColor(remaining: item.bucket.remaining_fraction, style: style, limits: state?.limits)
                 contentContainer.addSubview(bar)
 
                 y += barH
@@ -928,8 +983,10 @@ final class WidgetController: NSObject, NSApplicationDelegate {
     private var customPopoverWidth: CGFloat?
 
     private var activePopoverWidth: CGFloat {
+        let minW = CGFloat(currentState?.limits?.popoverMinWidth ?? 236)
+        let maxW = CGFloat(currentState?.limits?.popoverMaxWidth ?? 440)
         if let custom = customPopoverWidth {
-            return max(210, min(440, custom))
+            return max(minW, min(maxW, custom))
         }
         let base = (currentState?.settings?.resetFormat == "date") ? popoverWidthDate : popoverWidthRelative
         return max(base, hudSize.width)
@@ -963,7 +1020,13 @@ final class WidgetController: NSObject, NSApplicationDelegate {
     private var showTimer: Timer?
     private var hideTimer: Timer?
     private var windowTrackTimer: Timer?
+    private var windowTrackInterval: TimeInterval = 0
+    private var unchangedFrameTicks = 0
     private var liveTickTimer: Timer?
+
+    private let fastTrackInterval: TimeInterval = 0.25
+    private let idleTrackInterval: TimeInterval = 1.5
+    private let idleBackoffTickThreshold = 8
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -986,6 +1049,7 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         for name in wakeNames {
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
+                    self?.unchangedFrameTicks = 0
                     self?.syncToAntigravityWindow()
                 }
             }
@@ -1016,20 +1080,24 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func startWindowTrackTimerIfNeeded() {
-        guard windowTrackTimer == nil else { return }
-        let t = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+    private func setWindowTrackTimer(interval: TimeInterval) {
+        guard windowTrackTimer == nil || windowTrackInterval != interval else { return }
+        windowTrackTimer?.invalidate()
+        let t = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.syncToAntigravityWindow()
             }
         }
-        t.tolerance = 0.08
+        t.tolerance = interval >= 1.0 ? 0.35 : 0.08
         windowTrackTimer = t
+        windowTrackInterval = interval
     }
 
     private func stopWindowTrackTimer() {
         windowTrackTimer?.invalidate()
         windowTrackTimer = nil
+        windowTrackInterval = 0
+        unchangedFrameTicks = 0
     }
 
     private func startPopoverTickTimer() {
@@ -1112,11 +1180,22 @@ final class WidgetController: NSObject, NSApplicationDelegate {
             return
         }
 
-        startWindowTrackTimerIfNeeded()
         reportVisibility(true)
 
         let movedOrResized = (lastAGFrame != frame)
         lastAGFrame = frame
+
+        if movedOrResized || isUserDragging {
+            unchangedFrameTicks = 0
+            setWindowTrackTimer(interval: fastTrackInterval)
+        } else {
+            unchangedFrameTicks += 1
+            if unchangedFrameTicks >= idleBackoffTickThreshold {
+                setWindowTrackTimer(interval: idleTrackInterval)
+            } else {
+                setWindowTrackTimer(interval: fastTrackInterval)
+            }
+        }
 
         if !isUserDragging && (movedOrResized || !hudPanel.isVisible) {
             let targetOrigin = originFromRelative(relPos, inside: frame)
@@ -1181,8 +1260,12 @@ final class WidgetController: NSObject, NSApplicationDelegate {
             guard let self, let agFrame = self.lastAGFrame ?? AntigravityWindowTracker.activeAntigravityWindowFrame() else { return }
             self.isUserDragging = true
             let safe = self.safeInteriorRect(for: agFrame)
-            let w = min(safe.width, max(104, min(320, proposedFrame.width)))
-            let h = min(safe.height, max(26, min(48, proposedFrame.height)))
+            let minW = self.hudView.minSize.width
+            let maxW = self.hudView.maxSize.width
+            let minH = self.hudView.minSize.height
+            let maxH = self.hudView.maxSize.height
+            let w = min(safe.width, max(minW, min(maxW, proposedFrame.width)))
+            let h = min(safe.height, max(minH, min(maxH, proposedFrame.height)))
             self.hudSize = NSSize(width: w, height: h)
             let clampedOrigin = self.clampOrigin(proposedFrame.origin, inside: agFrame)
             self.hudPanel.setFrame(NSRect(origin: clampedOrigin, size: self.hudSize), display: true)
@@ -1451,13 +1534,24 @@ final class WidgetController: NSObject, NSApplicationDelegate {
     private func applyState(_ msg: StateMessage) {
         let prevPos = currentState?.settings?.widgetPosition
         let prevSize = currentState?.settings?.widgetSize
+        let prevPopW = currentState?.settings?.popoverWidth
         currentState = msg
+
+        hudView.applyLimits(msg.limits)
+        popoverView.applyLimits(msg.limits)
+
+        let minW = hudView.minSize.width
+        let maxW = hudView.maxSize.width
+        let minH = hudView.minSize.height
+        let maxH = hudView.maxSize.height
+        let minPopW = popoverView.minPopoverW
+        let maxPopW = popoverView.maxPopoverW
 
         if let savedSize = msg.settings?.widgetSize {
             if !hasAppliedSavedSize {
                 hudSize = NSSize(
-                    width: max(104, min(320, savedSize.width)),
-                    height: max(26, min(48, savedSize.height))
+                    width: max(minW, min(maxW, CGFloat(savedSize.width))),
+                    height: max(minH, min(maxH, CGFloat(savedSize.height)))
                 )
                 hasAppliedSavedSize = true
                 hudPanel.setFrame(NSRect(origin: hudPanel.frame.origin, size: hudSize), display: true)
@@ -1473,9 +1567,9 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         }
 
         if let savedPopW = msg.settings?.popoverWidth {
-            customPopoverWidth = max(210, min(440, savedPopW))
-        } else if msg.settings?.popoverWidth == nil && currentState?.settings?.popoverWidth == nil {
-            // keep default unless user dragged
+            customPopoverWidth = max(minPopW, min(maxPopW, CGFloat(savedPopW)))
+        } else if prevPopW != nil {
+            customPopoverWidth = nil
         }
 
         if let pos = msg.settings?.widgetPosition {

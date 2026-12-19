@@ -3,12 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; child-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; child-src 'none'">
   <title>Antigravity Usage</title>
   <script src="/preload.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:ROND,opsz,slnt,wdth,wght@0..100,6..144,-10..0,92..100,100..1000&family=Google+Sans+Code:ital,wght@0,400;0,500;0,600;1,400&display=swap">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -44,20 +41,20 @@
       <section id="settings-drawer" class="drawer hidden" aria-label="Preferences">
         <div class="drawer-row">
           <span class="drawer-label">Floating HUD</span>
-          <button id="drawer-hud-btn" type="button" class="pill-toggle">On</button>
+          <button id="drawer-hud-btn" type="button" class="pill-toggle" aria-pressed="true">On</button>
         </div>
         <div class="drawer-row">
           <span class="drawer-label">Display</span>
           <div class="seg" role="group" aria-label="Display mode">
-            <button id="mode-remaining" type="button" class="seg-btn active" data-mode="remaining">Left</button>
-            <button id="mode-used" type="button" class="seg-btn" data-mode="used">Used</button>
+            <button id="mode-remaining" type="button" class="seg-btn active" data-mode="remaining" aria-pressed="true">Left</button>
+            <button id="mode-used" type="button" class="seg-btn" data-mode="used" aria-pressed="false">Used</button>
           </div>
         </div>
         <div class="drawer-row">
           <span class="drawer-label">Bar Style</span>
           <div class="seg" role="group" aria-label="Bar style">
-            <button type="button" class="seg-btn style-btn active" data-bar-style="classic">Classic</button>
-            <button type="button" class="seg-btn style-btn" data-bar-style="mono">Mono</button>
+            <button type="button" class="seg-btn style-btn active" data-bar-style="classic" aria-pressed="true">Classic</button>
+            <button type="button" class="seg-btn style-btn" data-bar-style="mono" aria-pressed="false">Mono</button>
           </div>
         </div>
         <div class="drawer-row">
@@ -67,15 +64,15 @@
         <div class="drawer-row">
           <span class="drawer-label">Poll</span>
           <div class="seg" role="group" aria-label="Poll interval">
-            <button type="button" class="seg-btn poll-btn" data-poll="60">1m</button>
-            <button type="button" class="seg-btn poll-btn" data-poll="120">2m</button>
-            <button type="button" class="seg-btn poll-btn" data-poll="300">5m</button>
-            <button type="button" class="seg-btn poll-btn" data-poll="600">10m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="60" aria-pressed="false">1m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="120" aria-pressed="true">2m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="300" aria-pressed="false">5m</button>
+            <button type="button" class="seg-btn poll-btn" data-poll="600" aria-pressed="false">10m</button>
           </div>
         </div>
         <div class="drawer-actions">
           <button id="reset-pos-btn" type="button" class="text-btn">Reset HUD position</button>
-          <button id="raw-toggle-btn" type="button" class="text-btn">Raw JSON ▸</button>
+          <button id="raw-toggle-btn" type="button" class="text-btn" aria-expanded="false">Raw JSON ▸</button>
         </div>
         <div id="raw-drawer" class="raw-drawer hidden">
           <div class="raw-head">
@@ -108,12 +105,12 @@
             <span class="insight-kicker">Activity</span>
             <div class="insight-controls">
               <div class="seg" role="group" aria-label="Time window">
-                <button type="button" class="seg-btn range-btn" data-range="24h">24h</button>
-                <button type="button" class="seg-btn range-btn active" data-range="7d">7d</button>
+                <button type="button" class="seg-btn range-btn" data-range="24h" aria-pressed="false">24h</button>
+                <button type="button" class="seg-btn range-btn active" data-range="7d" aria-pressed="true">7d</button>
               </div>
               <div class="seg" role="group" aria-label="Activity metric">
-                <button type="button" class="seg-btn metric-btn active" data-metric="fresh">Tokens</button>
-                <button type="button" class="seg-btn metric-btn" data-metric="turns">Turns</button>
+                <button type="button" class="seg-btn metric-btn active" data-metric="fresh" aria-pressed="true">Tokens</button>
+                <button type="button" class="seg-btn metric-btn" data-metric="turns" aria-pressed="false">Turns</button>
               </div>
             </div>
           </div>
@@ -145,7 +142,7 @@
     <!-- Quiet 1-line footer -->
     <footer class="footer">
       <span class="footer-hint">Click any row for details</span>
-      <button id="footer-hud-btn" type="button" class="footer-hud" title="Toggle on-screen HUD">
+      <button id="footer-hud-btn" type="button" class="footer-hud" title="Toggle on-screen HUD" aria-pressed="true">
         <span>HUD</span>
         <span id="footer-hud-dot" class="hud-dot"></span>
         <span id="footer-hud-label">On</span>

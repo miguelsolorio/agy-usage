@@ -6,8 +6,12 @@
   const $ = (id) => document.getElementById(id);
 
   let latestPayload = null;
+  let latestTag = null;
   let fetching = false;
+  let pendingForceRefresh = false;
   let requestSeq = 0;
+  let cooldownUntilMs = 0;
+  let rateLimited = false;
   let settingsOpen = false;
   let rawOpen = false;
   let activeRange = '7d';      // '24h' | '7d'
@@ -65,29 +69,91 @@
     return res.json();
   }
 
+  function formatCooldownShort(sec) {
+    if (sec >= 60) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return s > 0 ? `${m}m ${s}s` : `${m}m`;
+    }
+    return `${sec}s`;
+  }
+
+  function syncRefreshButton() {
+    const btn = $('refresh-btn');
+    if (!btn) return;
+    const remSec = Math.max(0, Math.ceil((cooldownUntilMs - Date.now()) / 1000));
+    const isRefreshing = Boolean(fetching || latestPayload?.meta?.refreshing);
+    btn.classList.toggle('spinning', isRefreshing);
+    btn.disabled = isRefreshing || remSec > 0;
+    let label = 'Refresh quota now';
+    if (isRefreshing) {
+      label = 'Refreshing quota…';
+    } else if (remSec > 0) {
+      label = rateLimited
+        ? `Rate limited — retry in ${formatCooldownShort(remSec)}`
+        : `Refresh available in ${formatCooldownShort(remSec)}`;
+    }
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+
+  function syncMetaUI(meta) {
+    if (!meta) return;
+    cooldownUntilMs = meta.cooldownMs > 0 ? Date.now() + meta.cooldownMs : 0;
+    rateLimited = Boolean(meta.rateLimited);
+
+    $('updated-ago').textContent = meta.refreshing ? 'updating…' : formatCompactAgo(meta.lastUpdated);
+    const staleDot = $('stale-dot');
+    staleDot.classList.remove('hidden', 'error');
+    if (meta.error) {
+      staleDot.classList.add('error');
+      staleDot.title = meta.error;
+    } else if (meta.stale) {
+      staleDot.title = 'Stale data';
+    } else {
+      staleDot.classList.add('hidden');
+    }
+
+    showError(meta.error || '');
+    syncRefreshButton();
+  }
+
   async function loadUsage(forceRefresh = false) {
-    if (fetching) return;
+    if (fetching) {
+      if (forceRefresh) pendingForceRefresh = true;
+      return;
+    }
     fetching = true;
     const seq = ++requestSeq;
-    const btn = $('refresh-btn');
-    if (forceRefresh && btn) {
-      btn.classList.add('spinning');
-      btn.disabled = true;
-    }
+    syncRefreshButton();
     try {
-      const url = forceRefresh ? '/api/usage?refresh=1' : '/api/usage';
-      const data = await apiFetch(url, { method: 'GET' });
+      let data;
+      if (forceRefresh) {
+        data = await apiFetch('/api/refresh', { method: 'POST' });
+      } else {
+        const url = latestTag
+          ? `/api/usage?since=${encodeURIComponent(latestTag)}`
+          : '/api/usage';
+        data = await apiFetch(url, { method: 'GET' });
+      }
       // Drop stale responses superseded by a newer mutation or refresh
       if (seq !== requestSeq) return;
+      if (data?.unchanged && latestPayload) {
+        latestPayload.meta = data.meta;
+        syncMetaUI(data.meta);
+        return;
+      }
+      latestTag = data?.tag || null;
       latestPayload = data;
       render(latestPayload);
     } catch (err) {
       if (seq === requestSeq) showError(err.message);
     } finally {
       fetching = false;
-      if (btn) {
-        btn.classList.remove('spinning');
-        btn.disabled = false;
+      syncRefreshButton();
+      if (pendingForceRefresh) {
+        pendingForceRefresh = false;
+        loadUsage(true);
       }
     }
   }
@@ -101,6 +167,7 @@
         body: JSON.stringify(patch),
       });
       if (seq !== requestSeq) return;
+      latestTag = data?.tag || null;
       latestPayload = data;
       render(latestPayload);
     } catch (err) {
@@ -134,8 +201,10 @@
   }
 
   function healthClass(rem) {
-    if (rem > 0.5) return 'ok';
-    if (rem > 0.2) return 'warn';
+    const ok = latestPayload?.limits?.healthOk ?? 0.5;
+    const warn = latestPayload?.limits?.healthWarn ?? 0.2;
+    if (rem > ok) return 'ok';
+    if (rem > warn) return 'warn';
     return 'crit';
   }
 
@@ -171,6 +240,24 @@
       hour: 'numeric',
       minute: '2-digit',
     })}`;
+  }
+
+  function formatEtaShort(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) {
+      return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    }
+    return d.toLocaleString(undefined, {
+      weekday: 'short',
+      hour: 'numeric',
+    });
   }
 
   function formatLocalReset(iso) {
@@ -222,19 +309,7 @@
     const { usage, settings, history, burnRates, insights, meta } = payload;
     const mode = settings?.displayMode === 'used' ? 'used' : 'remaining';
 
-    $('updated-ago').textContent = meta?.refreshing ? 'updating…' : formatCompactAgo(meta?.lastUpdated);
-    const staleDot = $('stale-dot');
-    staleDot.classList.remove('hidden', 'error');
-    if (meta?.error) {
-      staleDot.classList.add('error');
-      staleDot.title = meta.error;
-    } else if (meta?.stale) {
-      staleDot.title = 'Stale data';
-    } else {
-      staleDot.classList.add('hidden');
-    }
-
-    showError(meta?.error || '');
+    syncMetaUI(meta);
     syncSettingsDrawer(usage, settings, meta, payload);
 
     // Footer HUD pill
@@ -243,11 +318,13 @@
     const fLbl = $('footer-hud-label');
     if (meta?.platform !== 'darwin' || !meta?.widgetAvailable) {
       fBtn.disabled = true;
+      fBtn.setAttribute('aria-pressed', 'false');
       fDot.classList.remove('on');
       fLbl.textContent = 'N/A';
     } else {
       fBtn.disabled = false;
       const on = Boolean(settings?.widgetEnabled);
+      fBtn.setAttribute('aria-pressed', String(on));
       fDot.classList.toggle('on', on);
       fLbl.textContent = on ? 'On' : 'Off';
     }
@@ -332,8 +409,31 @@
   }
 
   // ---------- Telemetry Ledger ----------
+  function captureLedgerFocus(ledger) {
+    const active = document.activeElement;
+    if (!active || !ledger.contains(active)) return null;
+    if (active.dataset?.resetKey) return { type: 'reset', key: active.dataset.resetKey };
+    if (active.dataset?.rowId) return { type: 'row', key: active.dataset.rowId };
+    if (active.dataset?.toggleMode) return { type: 'mode' };
+    return null;
+  }
+
+  function restoreLedgerFocus(ledger, saved) {
+    if (!saved) return;
+    let target = null;
+    if (saved.type === 'reset') {
+      target = [...ledger.querySelectorAll('[data-reset-key]')].find((el) => el.dataset.resetKey === saved.key);
+    } else if (saved.type === 'row') {
+      target = [...ledger.querySelectorAll('button[data-row-id]')].find((el) => el.dataset.rowId === saved.key);
+    } else if (saved.type === 'mode') {
+      target = ledger.querySelector('[data-toggle-mode]');
+    }
+    if (target) target.focus({ preventScroll: true });
+  }
+
   function renderLedger(usage, mode, burnRates) {
     const ledger = $('ledger-view');
+    const savedFocus = captureLedgerFocus(ledger);
 
     ledger.innerHTML = (usage.groups || [])
       .map((g, gi) => {
@@ -366,16 +466,18 @@
               : `${resetPrefix}${formatCompactCountdown(b.reset_time)}`;
             return `
               <div class="row-wrap">
-                <button type="button" class="row-btn" data-row-id="${esc(b.id)}" aria-expanded="${open}">
+                <div class="row-card" data-row-id="${esc(b.id)}">
                   <div class="row-top">
-                    <span class="row-lbl">${esc(winLbl)}</span>
+                    <button type="button" class="row-main-btn" data-row-id="${esc(b.id)}" aria-expanded="${open}" aria-label="${esc(`${shortName} ${winLbl}, ${pct}% ${mode === 'used' ? 'used' : 'left'}, toggle details`)}">
+                      <span class="row-lbl">${esc(winLbl)}</span>
+                    </button>
                     <span class="row-dot" aria-hidden="true">·</span>
-                    <span class="row-reset" data-toggle-reset="1" data-countdown-prefix="${esc(resetPrefix)}" data-countdown="${esc(b.reset_time || '')}" title="Click to toggle time left / reset date">${esc(resetLabel)}</span>
+                    <button type="button" class="row-reset" data-toggle-reset="1" data-reset-key="${esc(b.id)}" data-countdown-prefix="${esc(resetPrefix)}" data-countdown="${esc(b.reset_time || '')}" title="Click to toggle time left / reset date">${esc(resetLabel)}</button>
                     <span class="row-pct">${pct}%</span>
-                    <span class="row-chev">${open ? '▾' : '▸'}</span>
+                    <span class="row-chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
                   </div>
                   ${renderQuotaBar(frac, b.remaining_fraction, barStyle)}
-                </button>
+                </div>
                 ${open ? `
                   <div class="row-detail">
                     <div class="detail-line">
@@ -411,6 +513,8 @@
         `;
       })
       .join('');
+
+    restoreLedgerFocus(ledger, savedFocus);
   }
 
   // ---------- Insights Section ----------
@@ -456,6 +560,8 @@
     if (active.projectedRemAtReset !== null) {
       if (active.projectedRemAtReset >= 0) {
         projText = `Proj. <strong>~${active.projectedRemAtReset}% left</strong> at reset`;
+      } else if (active.exhaustionTime) {
+        projText = `Runs out <strong>~${esc(formatEtaShort(active.exhaustionTime))}</strong> at pace`;
       } else {
         projText = `Proj. <strong>exhausted early</strong> at current pace`;
       }
@@ -698,27 +804,35 @@
     if (meta?.platform !== 'darwin' || !meta?.widgetAvailable) {
       hudBtn.disabled = true;
       hudBtn.classList.remove('on');
+      hudBtn.setAttribute('aria-pressed', 'false');
       hudBtn.textContent = 'macOS only';
       resetBtn.disabled = true;
     } else {
       const on = Boolean(settings?.widgetEnabled);
       hudBtn.disabled = false;
       hudBtn.classList.toggle('on', on);
+      hudBtn.setAttribute('aria-pressed', String(on));
       hudBtn.textContent = on ? 'On' : 'Off';
       resetBtn.disabled = !settings?.widgetPosition;
     }
 
     const mode = settings?.displayMode === 'used' ? 'used' : 'remaining';
     $('mode-remaining').classList.toggle('active', mode === 'remaining');
+    $('mode-remaining').setAttribute('aria-pressed', String(mode === 'remaining'));
     $('mode-used').classList.toggle('active', mode === 'used');
+    $('mode-used').setAttribute('aria-pressed', String(mode === 'used'));
 
     const barStyle = settings?.barStyle || 'classic';
     document.querySelectorAll('.style-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.barStyle === barStyle);
+      const active = btn.dataset.barStyle === barStyle;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     document.querySelectorAll('.poll-btn').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.poll) === Number(settings?.pollIntervalSec || 120));
+      const active = Number(btn.dataset.poll) === Number(settings?.pollIntervalSec || 120);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     if (usage?.groups) {
@@ -763,9 +877,11 @@
       activeRange = btn.dataset.range;
       hoveredBarIdx = null;
       hoveredModelId = null;
-      document.querySelectorAll('.range-btn').forEach((b) =>
-        b.classList.toggle('active', b.dataset.range === activeRange)
-      );
+      document.querySelectorAll('.range-btn').forEach((b) => {
+        const active = b.dataset.range === activeRange;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
       if (latestPayload?.usage) {
         renderInsights(
           latestPayload.insights,
@@ -781,9 +897,11 @@
     btn.addEventListener('click', () => {
       activityMetric = btn.dataset.metric;
       hoveredBarIdx = null;
-      document.querySelectorAll('.metric-btn').forEach((b) =>
-        b.classList.toggle('active', b.dataset.metric === activityMetric)
-      );
+      document.querySelectorAll('.metric-btn').forEach((b) => {
+        const active = b.dataset.metric === activityMetric;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
       if (latestPayload?.insights) {
         renderActivityChart(latestPayload.insights.windows?.[activeRange]);
       }
@@ -908,6 +1026,7 @@
   $('raw-toggle-btn').addEventListener('click', () => {
     rawOpen = !rawOpen;
     $('raw-toggle-btn').textContent = rawOpen ? 'Raw JSON ▾' : 'Raw JSON ▸';
+    $('raw-toggle-btn').setAttribute('aria-expanded', String(rawOpen));
     $('raw-drawer').classList.toggle('hidden', !rawOpen);
     if (rawOpen && latestPayload) {
       $('raw-json').textContent = JSON.stringify(
@@ -934,6 +1053,7 @@
     if (!latestPayload.meta?.refreshing) {
       $('updated-ago').textContent = formatCompactAgo(latestPayload.meta?.lastUpdated);
     }
+    syncRefreshButton();
     const isDate = latestPayload.settings?.resetFormat === 'date';
     document.querySelectorAll('[data-countdown]').forEach((el) => {
       const iso = el.getAttribute('data-countdown');
