@@ -68,6 +68,8 @@ const DEFAULT_SETTINGS = {
   primaryBucketId: 'gemini-weekly', // bucket id or 'lowest-weekly'
   pollIntervalSec: 120,
   widgetPosition: null, // { rx: number, ry: number } | null
+  widgetSize: null,     // { width: number, height: number } | null
+  popoverWidth: null,   // number | null
 };
 
 // ---------------------------------------------------------------------------
@@ -108,6 +110,24 @@ function sanitizeSettings(raw) {
     };
   } else {
     next.widgetPosition = null;
+  }
+  if (
+    raw.widgetSize &&
+    typeof raw.widgetSize === 'object' &&
+    Number.isFinite(Number(raw.widgetSize.width)) &&
+    Number.isFinite(Number(raw.widgetSize.height))
+  ) {
+    next.widgetSize = {
+      width: Math.max(104, Math.min(320, Math.round(Number(raw.widgetSize.width)))),
+      height: Math.max(26, Math.min(48, Math.round(Number(raw.widgetSize.height)))),
+    };
+  } else {
+    next.widgetSize = null;
+  }
+  if (raw.popoverWidth !== null && raw.popoverWidth !== undefined && Number.isFinite(Number(raw.popoverWidth))) {
+    next.popoverWidth = Math.max(210, Math.min(440, Math.round(Number(raw.popoverWidth))));
+  } else {
+    next.popoverWidth = null;
   }
   return next;
 }
@@ -868,6 +888,29 @@ function handleWidgetAction(msg) {
         });
         saveSettings(settings);
       }
+      break;
+    case 'resize': {
+      const patch = {};
+      if (Number.isFinite(Number(msg.width)) && Number.isFinite(Number(msg.height))) {
+        patch.widgetSize = { width: Number(msg.width), height: Number(msg.height) };
+      }
+      if (Number.isFinite(Number(msg.rx)) && Number.isFinite(Number(msg.ry))) {
+        patch.widgetPosition = { rx: Number(msg.rx), ry: Number(msg.ry) };
+      }
+      if (Object.keys(patch).length) {
+        settings = sanitizeSettings({ ...settings, ...patch });
+        saveSettings(settings);
+      }
+      break;
+    }
+    case 'popover_resize':
+      if (Number.isFinite(Number(msg.width))) {
+        settings = sanitizeSettings({ ...settings, popoverWidth: Number(msg.width) });
+        saveSettings(settings);
+      }
+      break;
+    case 'reset_size':
+      updateSettings({ widgetSize: null, popoverWidth: null });
       break;
     case 'reset_position':
       updateSettings({ widgetPosition: null });

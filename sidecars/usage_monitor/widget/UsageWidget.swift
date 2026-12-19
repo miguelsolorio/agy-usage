@@ -43,11 +43,18 @@ struct WidgetSettings: Codable, Sendable {
     let primaryBucketId: String?
     let pollIntervalSec: Int?
     let widgetPosition: SavedPosition?
+    let widgetSize: SavedSize?
+    let popoverWidth: Double?
 }
 
 struct SavedPosition: Codable, Sendable {
     let rx: Double
     let ry: Double
+}
+
+struct SavedSize: Codable, Sendable {
+    let width: Double
+    let height: Double
 }
 
 struct BurnRate: Codable, Sendable {
@@ -284,9 +291,18 @@ final class UsageBarView: NSView {
     }
 }
 
-// MARK: - Collapsed Horizontal Capsule HUD (Variation 2)
+// MARK: - Collapsed Horizontal Capsule HUD (Variation 2, Resizable & Draggable)
+
+struct ResizeEdges: OptionSet {
+    let rawValue: Int
+    static let left   = ResizeEdges(rawValue: 1 << 0)
+    static let right  = ResizeEdges(rawValue: 1 << 1)
+    static let bottom = ResizeEdges(rawValue: 1 << 2)
+    static let top    = ResizeEdges(rawValue: 1 << 3)
+}
 
 final class HUDCapsuleView: NSView {
+    private let fx = NSVisualEffectView()
     private let logoImageView = NSImageView()
     private let barView = UsageBarView()
     private let pctLabel = NSTextField(labelWithString: "—")
@@ -296,12 +312,20 @@ final class HUDCapsuleView: NSView {
     var onMouseDown: (() -> Void)?
     var onDragMove: ((NSPoint) -> Void)?
     var onDragEnd: ((NSPoint) -> Void)?
+    var onResizeFrame: ((NSRect) -> Void)?
+    var onResizeEnd: ((NSRect) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
 
+    private let minSize = NSSize(width: 104, height: 26)
+    private let maxSize = NSSize(width: 320, height: 48)
+    private let edgeGrabH: CGFloat = 7
+    private let edgeGrabV: CGFloat = 5
+
     private var dragStartMouse: NSPoint?
-    private var dragStartOrigin: NSPoint?
-    private var isDragging = false
-    private var didPushClosedHand = false
+    private var dragStartFrame: NSRect?
+    private var activeResizeEdges: ResizeEdges = []
+    private var isInteracting = false
+    private var pushedCursor = false
 
     init(frame frameRect: NSRect, logo: NSImage?) {
         super.init(frame: frameRect)
@@ -311,8 +335,8 @@ final class HUDCapsuleView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    // Allow immediate click+drag even when panel is non-activating,
-    // and intercept all clicks on child views (logo, bar, label) so dragging works anywhere on the pill.
+    // Allow immediate click+drag/resize even when panel is non-activating,
+    // and intercept all clicks on child views (logo, bar, label).
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
@@ -320,30 +344,23 @@ final class HUDCapsuleView: NSView {
     }
 
     private func setupSubviews(logo: NSImage?) {
-        let fx = NSVisualEffectView(frame: bounds)
+        fx.frame = bounds
         fx.autoresizingMask = [.width, .height]
         fx.material = .hudWindow
         fx.blendingMode = .behindWindow
         fx.state = .active
         fx.wantsLayer = true
-        fx.layer?.cornerRadius = bounds.height / 2.0
         fx.layer?.masksToBounds = true
         fx.layer?.borderWidth = 1
         fx.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
         addSubview(fx)
 
-        logoImageView.translatesAutoresizingMaskIntoConstraints = false
         logoImageView.imageScaling = .scaleProportionallyUpOrDown
         logoImageView.image = logo
 
-        barView.translatesAutoresizingMaskIntoConstraints = false
-
-        pctLabel.translatesAutoresizingMaskIntoConstraints = false
         pctLabel.alignment = .right
-        pctLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
         pctLabel.textColor = .labelColor
 
-        statusDot.translatesAutoresizingMaskIntoConstraints = false
         statusDot.wantsLayer = true
         statusDot.layer?.cornerRadius = 2.0
         statusDot.isHidden = true
@@ -352,31 +369,64 @@ final class HUDCapsuleView: NSView {
         fx.addSubview(barView)
         fx.addSubview(pctLabel)
         fx.addSubview(statusDot)
+        layoutSubviewsProportionally()
+    }
 
-        NSLayoutConstraint.activate([
-            logoImageView.leadingAnchor.constraint(equalTo: fx.leadingAnchor, constant: 9),
-            logoImageView.centerYAnchor.constraint(equalTo: fx.centerYAnchor),
-            logoImageView.widthAnchor.constraint(equalToConstant: 18),
-            logoImageView.heightAnchor.constraint(equalToConstant: 18),
+    override func layout() {
+        super.layout()
+        layoutSubviewsProportionally()
+    }
 
-            barView.leadingAnchor.constraint(equalTo: logoImageView.trailingAnchor, constant: 8),
-            barView.centerYAnchor.constraint(equalTo: fx.centerYAnchor),
-            barView.widthAnchor.constraint(equalToConstant: 46),
-            barView.heightAnchor.constraint(equalToConstant: 5.5),
+    private func layoutSubviewsProportionally() {
+        let w = bounds.width
+        let h = bounds.height
+        fx.frame = bounds
+        fx.layer?.cornerRadius = h / 2.0
 
-            pctLabel.leadingAnchor.constraint(equalTo: barView.trailingAnchor, constant: 6),
-            pctLabel.trailingAnchor.constraint(equalTo: fx.trailingAnchor, constant: -10),
-            pctLabel.centerYAnchor.constraint(equalTo: fx.centerYAnchor),
+        let padL = max(8, round(h * 0.28))
+        let padR = max(9, round(h * 0.31))
+        let logoSide = max(14, round(h * 0.56))
+        let barH = max(4.0, (h * 0.17 * 2).rounded() / 2.0)
+        let fontSize = max(10.0, (h * 0.36 * 2).rounded() / 2.0)
 
-            statusDot.topAnchor.constraint(equalTo: fx.topAnchor, constant: 5),
-            statusDot.trailingAnchor.constraint(equalTo: fx.trailingAnchor, constant: -7),
-            statusDot.widthAnchor.constraint(equalToConstant: 4),
-            statusDot.heightAnchor.constraint(equalToConstant: 4),
-        ])
+        pctLabel.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
+        let pctW = max(30, ceil(fontSize * 3.1))
+        let pctH = ceil(fontSize * 1.25)
+
+        let gapL: CGFloat = 7
+        let gapR: CGFloat = 6
+        let barX = padL + logoSide + gapL
+        let barW = max(22, w - barX - gapR - pctW - padR)
+
+        logoImageView.frame = NSRect(x: padL, y: (h - logoSide) / 2.0, width: logoSide, height: logoSide)
+        barView.frame = NSRect(x: barX, y: (h - barH) / 2.0, width: barW, height: barH)
+        pctLabel.frame = NSRect(x: w - padR - pctW, y: (h - pctH) / 2.0 - 0.5, width: pctW, height: pctH)
+        statusDot.frame = NSRect(x: w - padR + 1, y: h - 9, width: 4, height: 4)
+    }
+
+    private func resizeEdges(at localPoint: NSPoint) -> ResizeEdges {
+        var edges: ResizeEdges = []
+        if localPoint.x <= edgeGrabH { edges.insert(.left) }
+        else if localPoint.x >= bounds.width - edgeGrabH { edges.insert(.right) }
+        if localPoint.y <= edgeGrabV { edges.insert(.bottom) }
+        else if localPoint.y >= bounds.height - edgeGrabV { edges.insert(.top) }
+        return edges
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: isDragging ? .closedHand : .openHand)
+        let w = bounds.width
+        let h = bounds.height
+        let eh = edgeGrabH
+        let ev = edgeGrabV
+
+        // Center drag region
+        addCursorRect(NSRect(x: eh, y: ev, width: max(0, w - eh * 2), height: max(0, h - ev * 2)), cursor: .openHand)
+        // Left & right width resize handles
+        addCursorRect(NSRect(x: 0, y: 0, width: eh, height: h), cursor: .resizeLeftRight)
+        addCursorRect(NSRect(x: max(0, w - eh), y: 0, width: eh, height: h), cursor: .resizeLeftRight)
+        // Top & bottom height resize handles
+        addCursorRect(NSRect(x: eh, y: 0, width: max(0, w - eh * 2), height: ev), cursor: .resizeUpDown)
+        addCursorRect(NSRect(x: eh, y: max(0, h - ev), width: max(0, w - eh * 2), height: ev), cursor: .resizeUpDown)
     }
 
     override func updateTrackingAreas() {
@@ -392,7 +442,7 @@ final class HUDCapsuleView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        if !isDragging {
+        if !isInteracting {
             onHoverChange?(true)
         }
     }
@@ -403,41 +453,76 @@ final class HUDCapsuleView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let win = window else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        activeResizeEdges = resizeEdges(at: local)
         dragStartMouse = NSEvent.mouseLocation
-        dragStartOrigin = win.frame.origin
-        isDragging = false
+        dragStartFrame = win.frame
+        isInteracting = false
         onMouseDown?()
-        if !didPushClosedHand {
-            NSCursor.closedHand.push()
-            didPushClosedHand = true
+
+        if !pushedCursor {
+            if activeResizeEdges.contains(.left) || activeResizeEdges.contains(.right) {
+                NSCursor.resizeLeftRight.push()
+            } else if activeResizeEdges.contains(.top) || activeResizeEdges.contains(.bottom) {
+                NSCursor.resizeUpDown.push()
+            } else {
+                NSCursor.closedHand.push()
+            }
+            pushedCursor = true
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let startMouse = dragStartMouse, let startOrigin = dragStartOrigin else { return }
+        guard let startMouse = dragStartMouse, let startFrame = dragStartFrame else { return }
         let cur = NSEvent.mouseLocation
         let dx = cur.x - startMouse.x
         let dy = cur.y - startMouse.y
-        if !isDragging && hypot(dx, dy) > 2 {
-            isDragging = true
+        if !isInteracting && hypot(dx, dy) > 2 {
+            isInteracting = true
         }
-        if isDragging {
-            onDragMove?(NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy))
+        guard isInteracting else { return }
+
+        if activeResizeEdges.isEmpty {
+            onDragMove?(NSPoint(x: startFrame.origin.x + dx, y: startFrame.origin.y + dy))
+        } else {
+            var next = startFrame
+            if activeResizeEdges.contains(.right) {
+                next.size.width = max(minSize.width, min(maxSize.width, startFrame.width + dx))
+            } else if activeResizeEdges.contains(.left) {
+                let newW = max(minSize.width, min(maxSize.width, startFrame.width - dx))
+                next.origin.x = startFrame.maxX - newW
+                next.size.width = newW
+            }
+            if activeResizeEdges.contains(.top) {
+                next.size.height = max(minSize.height, min(maxSize.height, startFrame.height + dy))
+            } else if activeResizeEdges.contains(.bottom) {
+                let newH = max(minSize.height, min(maxSize.height, startFrame.height - dy))
+                next.origin.y = startFrame.maxY - newH
+                next.size.height = newH
+            }
+            onResizeFrame?(next)
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if didPushClosedHand {
+        if pushedCursor {
             NSCursor.pop()
-            didPushClosedHand = false
+            pushedCursor = false
         }
+        let wasResizing = !activeResizeEdges.isEmpty
+        let interacted = isInteracting
         defer {
             dragStartMouse = nil
-            dragStartOrigin = nil
-            isDragging = false
+            dragStartFrame = nil
+            activeResizeEdges = []
+            isInteracting = false
         }
-        if isDragging, let win = window {
-            onDragEnd?(win.frame.origin)
+        if interacted, let win = window {
+            if wasResizing {
+                onResizeEnd?(win.frame)
+            } else {
+                onDragEnd?(win.frame.origin)
+            }
         }
     }
 
@@ -446,14 +531,19 @@ final class HUDCapsuleView: NSView {
         onContextMenu?(event)
     }
 
+    func invalidateCursorRectsForResize() {
+        window?.invalidateCursorRects(for: self)
+    }
+
     func cancelDragIfNeeded() {
-        if didPushClosedHand {
+        if pushedCursor {
             NSCursor.pop()
-            didPushClosedHand = false
+            pushedCursor = false
         }
         dragStartMouse = nil
-        dragStartOrigin = nil
-        isDragging = false
+        dragStartFrame = nil
+        activeResizeEdges = []
+        isInteracting = false
     }
 
     func update(state: StateMessage?) {
@@ -499,6 +589,16 @@ final class PopoverContentView: NSView {
 
     var onHoverChange: ((Bool) -> Void)?
     var onToggleResetFormat: (() -> Void)?
+    var onResizeWidth: ((CGFloat) -> Void)?
+    var onResizeWidthEnd: ((CGFloat) -> Void)?
+
+    private let minPopoverW: CGFloat = 210
+    private let maxPopoverW: CGFloat = 440
+    private let edgeGrab: CGFloat = 7
+    private var resizeStartMouseX: CGFloat?
+    private var resizeStartWidth: CGFloat?
+    private var resizeFromLeft = false
+    private var pushedResizeCursor = false
 
     private let padX: CGFloat = 12
     private let padTop: CGFloat = 11
@@ -530,6 +630,65 @@ final class PopoverContentView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(NSRect(x: 0, y: 0, width: edgeGrab, height: bounds.height), cursor: .resizeLeftRight)
+        addCursorRect(NSRect(x: max(0, bounds.width - edgeGrab), y: 0, width: edgeGrab, height: bounds.height), cursor: .resizeLeftRight)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        if bounds.contains(local), (local.x <= edgeGrab || local.x >= bounds.width - edgeGrab) {
+            return self
+        }
+        return super.hitTest(point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        guard local.x <= edgeGrab || local.x >= bounds.width - edgeGrab else {
+            super.mouseDown(with: event)
+            return
+        }
+        resizeFromLeft = local.x <= edgeGrab
+        resizeStartMouseX = NSEvent.mouseLocation.x
+        resizeStartWidth = bounds.width
+        if !pushedResizeCursor {
+            NSCursor.resizeLeftRight.push()
+            pushedResizeCursor = true
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let startX = resizeStartMouseX, let startW = resizeStartWidth else { return }
+        let dx = NSEvent.mouseLocation.x - startX
+        let rawW = resizeFromLeft ? (startW - dx) : (startW + dx)
+        let clampedW = max(minPopoverW, min(maxPopoverW, rawW))
+        onResizeWidth?(clampedW)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if pushedResizeCursor {
+            NSCursor.pop()
+            pushedResizeCursor = false
+        }
+        if resizeStartWidth != nil {
+            resizeStartMouseX = nil
+            resizeStartWidth = nil
+            onResizeWidthEnd?(bounds.width)
+        }
+    }
+
+    func cancelResizeIfNeeded() {
+        if pushedResizeCursor {
+            NSCursor.pop()
+            pushedResizeCursor = false
+        }
+        resizeStartMouseX = nil
+        resizeStartWidth = nil
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -659,12 +818,18 @@ final class FlippedView: NSView {
 
 @MainActor
 final class WidgetController: NSObject, NSApplicationDelegate {
-    private let hudSize = NSSize(width: 122, height: 32)
+    private let defaultHudSize = NSSize(width: 122, height: 32)
+    private var hudSize = NSSize(width: 122, height: 32)
     private let popoverWidthRelative: CGFloat = 244
     private let popoverWidthDate: CGFloat = 268
+    private var customPopoverWidth: CGFloat?
 
     private var activePopoverWidth: CGFloat {
-        (currentState?.settings?.resetFormat == "date") ? popoverWidthDate : popoverWidthRelative
+        if let custom = customPopoverWidth {
+            return max(210, min(440, custom))
+        }
+        let base = (currentState?.settings?.resetFormat == "date") ? popoverWidthDate : popoverWidthRelative
+        return max(base, hudSize.width)
     }
 
     // Interior safe margins inside Antigravity's window (keeps clear of macOS title bar / edges)
@@ -683,6 +848,7 @@ final class WidgetController: NSObject, NSApplicationDelegate {
     // Normalized relative position inside Antigravity's safe interior rect (default: bottom-right)
     private var relPos = SavedPosition(rx: 1.0, ry: 0.0)
     private var hasAppliedSavedPosition = false
+    private var hasAppliedSavedSize = false
 
     private var lastAGFrame: NSRect?
     private var lastReportedVisible: Bool?
@@ -908,6 +1074,35 @@ final class WidgetController: NSObject, NSApplicationDelegate {
                 ])
             }
         }
+        hudView.onResizeFrame = { [weak self] proposedFrame in
+            guard let self, let agFrame = self.lastAGFrame ?? AntigravityWindowTracker.activeAntigravityWindowFrame() else { return }
+            self.isUserDragging = true
+            let safe = self.safeInteriorRect(for: agFrame)
+            let w = min(safe.width, max(104, min(320, proposedFrame.width)))
+            let h = min(safe.height, max(26, min(48, proposedFrame.height)))
+            self.hudSize = NSSize(width: w, height: h)
+            let clampedOrigin = self.clampOrigin(proposedFrame.origin, inside: agFrame)
+            self.hudPanel.setFrame(NSRect(origin: clampedOrigin, size: self.hudSize), display: true)
+            self.hudView.invalidateCursorRectsForResize()
+            self.relPos = self.relativeFromOrigin(clampedOrigin, inside: agFrame)
+        }
+        hudView.onResizeEnd = { [weak self] finalFrame in
+            guard let self else { return }
+            self.isUserDragging = false
+            self.hudSize = finalFrame.size
+            if let agFrame = self.lastAGFrame ?? AntigravityWindowTracker.activeAntigravityWindowFrame() {
+                let clamped = self.clampOrigin(finalFrame.origin, inside: agFrame)
+                self.hudPanel.setFrame(NSRect(origin: clamped, size: self.hudSize), display: true)
+                self.relPos = self.relativeFromOrigin(clamped, inside: agFrame)
+                emitAction([
+                    "action": "resize",
+                    "width": Int(self.hudSize.width.rounded()),
+                    "height": Int(self.hudSize.height.rounded()),
+                    "rx": (self.relPos.rx * 10000).rounded() / 10000,
+                    "ry": (self.relPos.ry * 10000).rounded() / 10000,
+                ])
+            }
+        }
         hudView.onContextMenu = { [weak self] event in
             self?.showContextMenu(event: event)
         }
@@ -938,6 +1133,16 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         popoverView.onToggleResetFormat = { [weak self] in
             let cur = self?.currentState?.settings?.resetFormat ?? "relative"
             emitAction(["action": "set_reset_format", "resetFormat": cur == "date" ? "relative" : "date"])
+        }
+        popoverView.onResizeWidth = { [weak self] nextW in
+            guard let self else { return }
+            self.customPopoverWidth = nextW
+            self.updatePopoverContentAndFrame()
+        }
+        popoverView.onResizeWidthEnd = { [weak self] finalW in
+            guard let self else { return }
+            self.customPopoverWidth = finalW
+            emitAction(["action": "popover_resize", "width": Int(finalW.rounded())])
         }
 
         popoverPanel.contentView = popoverView
@@ -1050,6 +1255,7 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         hideTimer?.invalidate()
         hideTimer = nil
         stopPopoverTickTimer()
+        popoverView.cancelResizeIfNeeded()
         popoverHovered = false
         popoverPanel.orderOut(nil)
         popoverPanel.alphaValue = 0
@@ -1081,6 +1287,10 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         resetPos.target = self
         menu.addItem(resetPos)
 
+        let resetSize = NSMenuItem(title: "Reset Size", action: #selector(menuResetSize), keyEquivalent: "")
+        resetSize.target = self
+        menu.addItem(resetSize)
+
         let hideItem = NSMenuItem(title: "Hide Floating Widget", action: #selector(menuHideWidget), keyEquivalent: "")
         hideItem.target = self
         menu.addItem(hideItem)
@@ -1098,13 +1308,50 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         }
         emitAction(["action": "reset_position"])
     }
+    @objc private func menuResetSize() {
+        hudSize = defaultHudSize
+        customPopoverWidth = nil
+        let origin = lastAGFrame.map { originFromRelative(relPos, inside: $0) } ?? hudPanel.frame.origin
+        hudPanel.setFrame(NSRect(origin: origin, size: hudSize), display: true)
+        hudView.invalidateCursorRectsForResize()
+        if popoverPanel.isVisible {
+            updatePopoverContentAndFrame()
+        }
+        emitAction(["action": "reset_size"])
+    }
     @objc private func menuHideWidget() {
         emitAction(["action": "hide"])
     }
 
     private func applyState(_ msg: StateMessage) {
         let prevPos = currentState?.settings?.widgetPosition
+        let prevSize = currentState?.settings?.widgetSize
         currentState = msg
+
+        if let savedSize = msg.settings?.widgetSize {
+            if !hasAppliedSavedSize {
+                hudSize = NSSize(
+                    width: max(104, min(320, savedSize.width)),
+                    height: max(26, min(48, savedSize.height))
+                )
+                hasAppliedSavedSize = true
+                hudPanel.setFrame(NSRect(origin: hudPanel.frame.origin, size: hudSize), display: true)
+                hudView.invalidateCursorRectsForResize()
+            }
+        } else if prevSize != nil {
+            hudSize = defaultHudSize
+            hasAppliedSavedSize = true
+            hudPanel.setFrame(NSRect(origin: hudPanel.frame.origin, size: hudSize), display: true)
+            hudView.invalidateCursorRectsForResize()
+        } else if !hasAppliedSavedSize {
+            hasAppliedSavedSize = true
+        }
+
+        if let savedPopW = msg.settings?.popoverWidth {
+            customPopoverWidth = max(210, min(440, savedPopW))
+        } else if msg.settings?.popoverWidth == nil && currentState?.settings?.popoverWidth == nil {
+            // keep default unless user dragged
+        }
 
         if let pos = msg.settings?.widgetPosition {
             if !hasAppliedSavedPosition {
