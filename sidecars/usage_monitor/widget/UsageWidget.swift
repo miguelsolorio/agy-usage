@@ -115,6 +115,22 @@ func shortGroupName(_ name: String) -> String {
     return s.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+func resolveGroupDisplayName(_ group: UsageGroup) -> String {
+    let lower = group.name.lowercased()
+    if lower.contains("claude") && lower.contains("gpt") {
+        let models = group.models ?? []
+        let hasClaude = models.contains { $0.lowercased().contains("claude") }
+        let hasGpt = models.contains { m in
+            let l = m.lowercased()
+            return l.contains("gpt") || l.contains("openai")
+        }
+        if hasClaude && !hasGpt { return "Claude" }
+        if hasGpt && !hasClaude { return "GPT" }
+        return "Claude & GPT"
+    }
+    return shortGroupName(group.name)
+}
+
 @MainActor
 private enum Formatters {
     static let isoFractional: ISO8601DateFormatter = {
@@ -834,7 +850,7 @@ final class PopoverContentView: NSView {
             for (idx, item) in flatItems.enumerated() {
                 if idx > 0 { y += itemGap }
 
-                let gShort = shortGroupName(item.group.name)
+                let gShort = resolveGroupDisplayName(item.group)
                 let winText = item.bucket.window == "weekly"
                     ? "\(gShort) Weekly"
                     : (item.bucket.window == "5h" ? "\(gShort) 5h" : "\(gShort) \(item.bucket.name)")
