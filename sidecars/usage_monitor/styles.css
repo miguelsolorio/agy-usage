@@ -79,13 +79,14 @@ body {
   margin: 0 auto;
 }
 
-/* Single 38px utility header */
+/* Single 38px utility header — aligned with card borders (12px) and card content (25px) */
 .header {
   position: sticky;
   top: 0;
   z-index: 20;
   height: 38px;
-  padding: 0 12px;
+  margin: 0 12px;
+  padding: 0 13px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -99,13 +100,14 @@ body {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
 .brand-logo {
   width: 18px;
   height: 18px;
+  margin-left: -1.5px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -137,6 +139,7 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-right: -5.5px;
 }
 
 .hdr-btn {
@@ -380,6 +383,7 @@ body {
   font-size: 11.5px;
   font-weight: 500;
   padding: 2px 5px;
+  margin-right: -5px;
   border-radius: 5px;
   cursor: pointer;
   display: inline-flex;
@@ -395,6 +399,8 @@ body {
 .group-icons {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 15px;
   gap: 3px;
   flex-shrink: 0;
 }
@@ -915,9 +921,10 @@ body {
   border-radius: 2px;
 }
 
-/* Quiet footer */
+/* Quiet footer — aligned with card borders (12px) and card content (25px) */
 .footer {
-  padding: 8px 12px 11px;
+  margin: 0 12px;
+  padding: 8px 13px 11px;
   border-top: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -936,6 +943,7 @@ body {
   align-items: center;
   gap: 5px;
   padding: 2px 5px;
+  margin-right: -5px;
   border-radius: 5px;
   cursor: pointer;
 }
