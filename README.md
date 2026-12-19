@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/logo.svg" alt="Usage Monitor" width="56" height="56">
+</p>
+
 # Usage Monitor (`agy-usage`)
 
 Keep an eye on your Antigravity account quota without leaving your flow. **Usage Monitor** pairs a minimal, draggable in-app macOS floating HUD with a high-density telemetry side panel and `/usage` skill inside Antigravity.
