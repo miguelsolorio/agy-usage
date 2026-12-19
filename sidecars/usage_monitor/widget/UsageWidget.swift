@@ -302,7 +302,7 @@ func loadOfficialLogoImage() -> NSImage? {
         .deletingLastPathComponent() // usage_monitor
         .deletingLastPathComponent() // sidecars
         .deletingLastPathComponent() // plugin root
-        .appendingPathComponent("assets/antigravity-logo.png")
+        .appendingPathComponent("assets/gemini-logo.png")
     return NSImage(contentsOfFile: relURL.path)
 }
 

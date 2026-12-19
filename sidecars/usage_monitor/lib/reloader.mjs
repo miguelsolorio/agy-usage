@@ -58,7 +58,7 @@ export function createHotReloader({
   const widgetFiles = [
     widgetBin,
     join(sidecarDir, 'widget', 'UsageWidget.swift'),
-    join(assetsDir, 'antigravity-logo.png'),
+    join(assetsDir, 'gemini-logo.png'),
   ];
 
   function computeBackendHash() {

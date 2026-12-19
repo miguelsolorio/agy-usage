@@ -12,7 +12,7 @@ A frosted-glass capsule (`122×32pt`) constrained strictly inside your active An
 
 ![Usage Monitor floating capsule HUD and stacked hover detail card](assets/screenshots/hud-hover.png)
 
-- **At-a-glance pill**: Official Antigravity logo, color-coded weekly quota bar, and live percentage.
+- **At-a-glance pill**: Gemini logo, color-coded weekly quota bar, and live percentage.
 - **Hover for full details**: Shows `Gemini` and `Claude` / `GPT` weekly and 5-hour limits with stacked full-width bars, inline reset timers, and quick `Left ↑↓` / `↻` controls.
 - **Click any reset timer** to toggle between relative time left (`resets in 2d 11h`) and exact reset date/time (`resets Dec 22, 6:39 AM`), synced with the side panel.
 - **Drag & edge-resize anywhere inside Antigravity**: Position and custom pill/hover-card dimensions are persisted relative to the Antigravity window with adaptive window tracking (fast during moves/resizes, low-power when stationary). Right-click the pill for Refresh, Remaining/Used mode, Classic/Monochrome bar style, Reset Position, Reset Size, or Hide.

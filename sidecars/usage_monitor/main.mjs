@@ -42,7 +42,7 @@ const SETTINGS_PATH = join(DATA_DIR, 'settings.json');
 const HISTORY_PATH = join(DATA_DIR, 'history.jsonl');
 const WIDGET_BIN = join(__dirname, 'bin', 'agy-usage-widget');
 const WIDGET_SRC = join(__dirname, 'widget', 'UsageWidget.swift');
-const LOGO_PNG = join(PLUGIN_ROOT, 'assets', 'antigravity-logo.png');
+const LOGO_PNG = join(PLUGIN_ROOT, 'assets', 'gemini-logo.png');
 const AGY_BIN = resolveAgyBinary();
 const BOOT_ID = `${process.pid}-${Date.now().toString(36)}`;
 
