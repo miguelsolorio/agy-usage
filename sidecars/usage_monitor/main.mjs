@@ -318,6 +318,7 @@ app.page('/', () => {
   const html = readFileSync(join(__dirname, 'index.html'), 'utf-8')
     .replace('<html ', `<html data-ui-core="${uiCoreHash}" data-css-hash="${cssHash}" data-boot-id="${BOOT_ID}" `)
     .replace('href="/styles.css"', `href="/styles.css?v=${cssHash}"`)
+    .replace('src="/logo.svg"', `src="/logo.svg?v=${uiCoreHash}"`)
     .replace('src="/app.js"', `src="/app.js?v=${uiCoreHash}"`);
   return new ResponseCtor(html, {
     contentType: 'text/html; charset=utf-8',
