@@ -417,6 +417,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.shared-tag {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
 .rows {
   display: flex;
   flex-direction: column;

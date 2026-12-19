@@ -326,21 +326,58 @@
     `;
   }
 
+  function expandDisplayGroups(groups) {
+    const out = [];
+    for (const g of groups || []) {
+      const lower = String(g.name || '').toLowerCase();
+      if (lower.includes('claude') && lower.includes('gpt')) {
+        const allModels = g.models || [];
+        const claudeModels = allModels.filter((m) => /claude/i.test(m));
+        const gptModels = allModels.filter((m) => /gpt|openai|^o\d/i.test(m));
+        out.push({
+          ...g,
+          keyPrefix: 'claude',
+          displayName: 'Claude',
+          models: claudeModels.length ? claudeModels : allModels,
+          sharedNote: 'Shared 3P pool',
+        });
+        out.push({
+          ...g,
+          keyPrefix: 'gpt',
+          displayName: 'GPT',
+          models: gptModels,
+          sharedNote: 'Shared with Claude',
+        });
+      } else {
+        out.push({
+          ...g,
+          keyPrefix: shortGroupName(g.name).toLowerCase(),
+          displayName: shortGroupName(g.name),
+          sharedNote: '',
+        });
+      }
+    }
+    return out;
+  }
+
   // ---------- Telemetry Ledger ----------
   function renderLedger(usage, mode, burnRates) {
     const ledger = $('ledger-view');
-    ledger.innerHTML = usage.groups
+    const displayGroups = expandDisplayGroups(usage.groups);
+
+    ledger.innerHTML = displayGroups
       .map((g, gi) => {
-        const shortName = shortGroupName(g.name);
+        const shortName = g.displayName;
         const modelCount = (g.models || []).length;
         const accent = SERIES_COLORS[gi % SERIES_COLORS.length];
         const rowsHtml = (g.buckets || [])
           .map((b) => {
+            const rowKey = `${g.keyPrefix}::${b.id}`;
             const frac = displayFrac(b, mode);
             const pct = Math.round(frac * 100);
             const barStyle = latestPayload?.settings?.barStyle || 'classic';
             const winLbl = b.window === 'weekly' ? 'Weekly' : b.window === '5h' ? '5h' : b.name;
-            const open = expandedRows.has(b.id);
+            const open = expandedRows.has(rowKey);
             const exactMain = mode === 'used'
               ? `${formatPctExact(b.used_fraction)} used`
               : `${formatPctExact(b.remaining_fraction)} left`;
@@ -360,7 +397,7 @@
               : `${resetPrefix}${formatCompactCountdown(b.reset_time)}`;
             return `
               <div class="row-wrap">
-                <button type="button" class="row-btn" data-row-id="${esc(b.id)}" aria-expanded="${open}">
+                <button type="button" class="row-btn" data-row-id="${esc(rowKey)}" aria-expanded="${open}">
                   <div class="row-top">
                     <span class="row-lbl">${esc(winLbl)}</span>
                     <span class="row-dot" aria-hidden="true">·</span>
@@ -379,6 +416,7 @@
                     <div class="detail-line">
                       <span>In <span data-countdown="${esc(b.reset_time || '')}">${esc(formatCompactCountdown(b.reset_time))}</span> · ${esc(formatLocalReset(b.reset_time))}</span>
                     </div>
+                    ${g.sharedNote ? `<div class="detail-line"><span>Draws from Antigravity's shared Claude &amp; GPT quota pool.</span></div>` : ''}
                     ${chipsHtml ? `<div class="model-chips">${chipsHtml}</div>` : ''}
                   </div>
                 ` : ''}
@@ -387,18 +425,20 @@
           })
           .join('');
 
-        const modeToggleBtn = gi === 0
+        const rightMeta = gi === 0
           ? `<button type="button" class="mode-inline-btn" data-toggle-mode="1" title="Switch between Remaining and Used">${mode === 'used' ? 'Used' : 'Left'} <span aria-hidden="true">↑↓</span></button>`
-          : (modelCount ? `<span class="group-count">${modelCount} ${modelCount === 1 ? 'model' : 'models'}</span>` : '');
+          : g.sharedNote
+            ? `<span class="shared-tag">${esc(g.sharedNote)}</span>${modelCount ? `<span class="group-count">${modelCount}m</span>` : ''}`
+            : (modelCount ? `<span class="group-count">${modelCount} ${modelCount === 1 ? 'model' : 'models'}</span>` : '');
 
         return `
           <section class="group-block">
             <div class="group-hdr">
               <span class="group-title">
-                ${renderGroupIcon(g.name, accent)}
+                ${renderGroupIcon(shortName, accent)}
                 <span>${esc(shortName)}</span>
               </span>
-              <span class="group-hdr-right">${modeToggleBtn}</span>
+              <span class="group-hdr-right">${rightMeta}</span>
             </div>
             <div class="rows">${rowsHtml}</div>
           </section>
