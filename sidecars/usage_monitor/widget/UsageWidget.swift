@@ -672,9 +672,9 @@ final class PopoverContentView: NSView {
     private var resizeFromLeft = false
     private var pushedResizeCursor = false
 
-    private let outerPad: CGFloat = 10
-    private let cardPadX: CGFloat = 11
-    private let cardPadY: CGFloat = 10
+    private let padX: CGFloat = 13
+    private let padTop: CGFloat = 11
+    private let padBottom: CGFloat = 12
     private let textRowH: CGFloat = 15
     private let barH: CGFloat = 5.5
     private let barGap: CGFloat = 5.5
@@ -795,24 +795,24 @@ final class PopoverContentView: NSView {
         onRefresh?()
     }
 
-    /// Rebuilds the hover card with deterministic exact pixel layout and returns its exact required height.
+    /// Rebuilds the hover card with deterministic single-container layout and returns its exact required height.
     @discardableResult
     func render(state: StateMessage?, width: CGFloat) -> CGFloat {
         for sub in contentContainer.subviews { sub.removeFromSuperview() }
 
+        let innerW = width - padX * 2
         let mode = (state?.settings?.displayMode == "used") ? "used" : "remaining"
         let useDate = (state?.settings?.resetFormat == "date")
         let style = BarStyle.from(state?.settings?.barStyle)
         let effectiveBarH: CGFloat = (style == .ticks) ? 9.0 : barH
 
-        var y: CGFloat = outerPad
+        var y: CGFloat = padTop
 
-        // Top header row: [Logo] Antigravity        Updated just now  ↻
+        // Single clean header: [Logo] Antigravity       Left ↑↓   ↻
         let headerH: CGFloat = 18
-        let hdrX = outerPad + 2
-        let hdrRight = width - outerPad - 2
+        let rightX = width - padX
 
-        let logoView = NSImageView(frame: NSRect(x: hdrX, y: y + 1, width: 15, height: 15))
+        let logoView = NSImageView(frame: NSRect(x: padX, y: y + 1, width: 15, height: 15))
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.image = logoImage
         contentContainer.addSubview(logoView)
@@ -820,48 +820,16 @@ final class PopoverContentView: NSView {
         let brandLbl = NSTextField(labelWithString: "Antigravity")
         brandLbl.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         brandLbl.textColor = .labelColor
-        brandLbl.frame = NSRect(x: hdrX + 21, y: y + 1, width: 90, height: 16)
+        brandLbl.frame = NSRect(x: padX + 21, y: y + 1, width: 86, height: 16)
         contentContainer.addSubview(brandLbl)
 
         let refreshBtn = NSButton(title: "↻", target: self, action: #selector(refreshClicked))
         refreshBtn.isBordered = false
         refreshBtn.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         refreshBtn.contentTintColor = .secondaryLabelColor
-        refreshBtn.toolTip = "Refresh quota"
-        refreshBtn.frame = NSRect(x: hdrRight - 18, y: y - 1, width: 18, height: 19)
+        refreshBtn.toolTip = (state?.meta?.refreshing == true) ? "Refreshing…" : formatCompactAgo(state?.meta?.lastUpdated)
+        refreshBtn.frame = NSRect(x: rightX - 18, y: y - 1, width: 18, height: 19)
         contentContainer.addSubview(refreshBtn)
-
-        let agoText = (state?.meta?.refreshing == true) ? "Refreshing…" : formatCompactAgo(state?.meta?.lastUpdated)
-        let agoLbl = NSTextField(labelWithString: agoText)
-        agoLbl.alignment = .right
-        agoLbl.font = NSFont.systemFont(ofSize: 10.5, weight: .regular)
-        agoLbl.textColor = .secondaryLabelColor
-        agoLbl.lineBreakMode = .byTruncatingTail
-        agoLbl.frame = NSRect(x: hdrX + 108, y: y + 2, width: max(60, hdrRight - 22 - (hdrX + 108)), height: 14)
-        contentContainer.addSubview(agoLbl)
-
-        y += headerH + 8
-
-        // Inner framed card
-        let cardX = outerPad
-        let cardW = width - outerPad * 2
-        let cardInnerW = cardW - cardPadX * 2
-        let cardView = FlippedView()
-        cardView.wantsLayer = true
-        cardView.layer?.cornerRadius = 10
-        cardView.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.04).cgColor
-        cardView.layer?.borderWidth = 1
-        cardView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
-        contentContainer.addSubview(cardView)
-
-        var cy: CGFloat = cardPadY
-
-        // Card sub-header: Quota             Left ↑↓
-        let subTitle = NSTextField(labelWithString: "Quota")
-        subTitle.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        subTitle.textColor = .labelColor
-        subTitle.frame = NSRect(x: cardPadX, y: cy, width: 100, height: 16)
-        cardView.addSubview(subTitle)
 
         let modeTitle = (mode == "used") ? "Used ↑↓" : "Left ↑↓"
         let modeBtn = NSButton(title: modeTitle, target: self, action: #selector(modeClicked))
@@ -870,10 +838,17 @@ final class PopoverContentView: NSView {
         modeBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         modeBtn.contentTintColor = .secondaryLabelColor
         modeBtn.toolTip = "Toggle Remaining / Used"
-        modeBtn.frame = NSRect(x: cardPadX + cardInnerW - 62, y: cy - 1, width: 62, height: 18)
-        cardView.addSubview(modeBtn)
+        modeBtn.frame = NSRect(x: rightX - 18 - 60, y: y, width: 56, height: 18)
+        contentContainer.addSubview(modeBtn)
 
-        cy += 16 + 10
+        y += headerH + 9
+
+        // Subtle hairline divider under header
+        let sep = NSView(frame: NSRect(x: padX, y: y, width: innerW, height: 1))
+        sep.wantsLayer = true
+        sep.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+        contentContainer.addSubview(sep)
+        y += 1 + 10
 
         // Optional error line
         if let err = state?.meta?.error, !err.isEmpty {
@@ -881,9 +856,9 @@ final class PopoverContentView: NSView {
             errLbl.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
             errLbl.textColor = .systemRed
             errLbl.lineBreakMode = .byTruncatingTail
-            errLbl.frame = NSRect(x: cardPadX, y: cy, width: cardInnerW, height: 15)
-            cardView.addSubview(errLbl)
-            cy += 15 + 7
+            errLbl.frame = NSRect(x: padX, y: y, width: innerW, height: 15)
+            contentContainer.addSubview(errLbl)
+            y += 15 + 7
         }
 
         let groups = state?.usage?.groups ?? []
@@ -895,15 +870,15 @@ final class PopoverContentView: NSView {
             let empty = NSTextField(labelWithString: "Loading quota…")
             empty.font = NSFont.systemFont(ofSize: 11.5)
             empty.textColor = .secondaryLabelColor
-            empty.frame = NSRect(x: cardPadX, y: cy, width: cardInnerW, height: 18)
-            cardView.addSubview(empty)
-            cy += 18
+            empty.frame = NSRect(x: padX, y: y, width: innerW, height: 18)
+            contentContainer.addSubview(empty)
+            y += 18
         } else {
-            let pctW: CGFloat = 34
-            let leftAvailW = cardInnerW - pctW - 6
+            let pctW: CGFloat = 36
+            let leftAvailW = innerW - pctW - 6
 
             for (idx, item) in flatItems.enumerated() {
-                if idx > 0 { cy += itemGap }
+                if idx > 0 { y += itemGap }
 
                 let gShort = shortGroupName(item.group.name)
                 let winText = item.bucket.window == "weekly"
@@ -914,7 +889,6 @@ final class PopoverContentView: NSView {
                     ? " · resets \(formatResetShort(item.bucket.reset_time))"
                     : " · resets in \(formatCompactCountdown(item.bucket.reset_time))"
 
-                // Inline attributed button: bold title + muted " · resets in X" on left
                 let attr = NSMutableAttributedString(
                     string: winText,
                     attributes: [
@@ -936,8 +910,8 @@ final class PopoverContentView: NSView {
                 leftBtn.lineBreakMode = .byTruncatingTail
                 leftBtn.attributedTitle = attr
                 leftBtn.toolTip = "Click to toggle time left / reset date"
-                leftBtn.frame = NSRect(x: cardPadX, y: cy - 1, width: leftAvailW, height: textRowH + 2)
-                cardView.addSubview(leftBtn)
+                leftBtn.frame = NSRect(x: padX, y: y - 1, width: leftAvailW, height: textRowH + 2)
+                contentContainer.addSubview(leftBtn)
 
                 let frac = (mode == "used") ? item.bucket.used_fraction : item.bucket.remaining_fraction
                 let pctNum = Int((frac * 100.0).rounded())
@@ -945,26 +919,23 @@ final class PopoverContentView: NSView {
                 pctLbl.alignment = .right
                 pctLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
                 pctLbl.textColor = .labelColor
-                pctLbl.frame = NSRect(x: cardPadX + cardInnerW - pctW, y: cy, width: pctW, height: textRowH)
-                cardView.addSubview(pctLbl)
+                pctLbl.frame = NSRect(x: padX + innerW - pctW, y: y, width: pctW, height: textRowH)
+                contentContainer.addSubview(pctLbl)
 
-                cy += textRowH + barGap
+                y += textRowH + barGap
 
-                let bar = UsageBarView(frame: NSRect(x: cardPadX, y: cy, width: cardInnerW, height: effectiveBarH))
+                let bar = UsageBarView(frame: NSRect(x: padX, y: y, width: innerW, height: effectiveBarH))
                 bar.barStyle = style
-                bar.tickCount = max(18, min(36, Int((cardInnerW / 7.5).rounded())))
+                bar.tickCount = max(18, min(36, Int((innerW / 7.5).rounded())))
                 bar.fraction = frac
                 bar.fillColor = healthColor(remaining: item.bucket.remaining_fraction, style: style)
-                cardView.addSubview(bar)
+                contentContainer.addSubview(bar)
 
-                cy += effectiveBarH
+                y += effectiveBarH
             }
         }
 
-        cy += cardPadY
-        cardView.frame = NSRect(x: cardX, y: y, width: cardW, height: ceil(cy))
-        y += ceil(cy) + outerPad
-
+        y += padBottom
         let totalH = ceil(y)
         let fullRect = NSRect(x: 0, y: 0, width: width, height: totalH)
         self.frame = fullRect
