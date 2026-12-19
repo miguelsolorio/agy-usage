@@ -10,8 +10,8 @@ A frosted-glass capsule (`122×32pt`) constrained strictly inside your active An
 
 - **At-a-glance pill**: Official Antigravity logo, color-coded weekly quota bar, and live percentage.
 - **Hover for full details**: Shows `Gemini` and `Claude` / `GPT` weekly and 5-hour limits with stacked full-width bars, inline reset timers, and quick `Left ↑↓` / `↻` controls.
-- **Click any reset timer** to toggle between relative time left (`resets in 2d 12h`) and exact reset date/time (`resets Dec 22, 6:39 AM`), synced with the side panel.
-- **Drag & edge-resize anywhere inside Antigravity**: Position and custom pill/hover-card dimensions are persisted relative to the Antigravity window so moving or resizing the app carries the HUD with it. Right-click the pill for Refresh, Remaining/Used mode, Classic/Monochrome bar style, Reset Position, Reset Size, or Hide.
+- **Click any reset timer** to toggle between relative time left (`resets in 2d 11h`) and exact reset date/time (`resets Dec 22, 6:39 AM`), synced with the side panel.
+- **Drag & edge-resize anywhere inside Antigravity**: Position and custom pill/hover-card dimensions are persisted relative to the Antigravity window with adaptive window tracking (fast during moves/resizes, low-power when stationary). Right-click the pill for Refresh, Remaining/Used mode, Classic/Monochrome bar style, Reset Position, Reset Size, or Hide.
 
 ## Sidecar Panel — Telemetry Ledger & Insights
 
@@ -33,9 +33,8 @@ Open the **Usage** side panel from Antigravity's Plugins menu (or via `/usage`) 
 - **Quota data**: Polls the official `agy usage --json` CLI in the background.
 - **API-limit protections**:
   - **Activity-aware polling**: Pauses background polling completely when Antigravity is unfocused/asleep and the side panel is closed (`0` calls while idle), resuming on focus only when data is stale.
-  - **15-second cooldown**: Coalesces concurrent refreshes and enforces a minimum 15s cooldown on manual refresh clicks (resetting the scheduled poll timer).
-  - **Exponential backoff**: Automatically backs off on transient errors and jumps immediately to ≥5m (up to 30m) on HTTP 429 / rate-limit errors with jitter.
-- **Insights telemetry**: Reads local Antigravity conversation logs under `~/.gemini/antigravity/brain/` read-only with incremental `mtime`/size tail caching—zero extra network calls.
+  - **15-second cooldown & rate-limit enforcement**: Coalesces concurrent refreshes, enforces a minimum 15s cooldown with live UI countdown (even after an initial failure), and honors ≥5m (up to 30m) HTTP 429 rate-limit backoff on both background and manual refreshes.
+- **Zero extra network calls**: Reads local Antigravity conversation logs under `~/.gemini/antigravity/brain/` read-only with async byte-offset incremental tailing and uses local system/host fonts only (no remote font requests).
 
 ## Build & Install
 
@@ -47,7 +46,16 @@ From this repository:
 
 This compiles the universal (`arm64` + `x86_64`) native macOS Swift HUD (`agy-usage-widget`), syncs the plugin into `~/.gemini/config/plugins/agy-usage/`, and validates it with `agy plugin validate`.
 
-To run the sidecar unit tests:
+### Automatic Hot Reload
+
+Once running, the sidecar watches its installed files and hot-reloads automatically whenever you re-run `./scripts/install.sh`:
+
+- **CSS edits (`styles.css`)**: Hot-swaps the stylesheet in place with zero flicker.
+- **UI / asset edits (`index.html`, `app.js`, `assets/*`)**: Reloads the side panel while preserving active range, metric, expanded rows, and scroll position.
+- **Swift HUD edits (`UsageWidget.swift`)**: Restarts the native macOS HUD binary automatically.
+- **Backend edits (`main.mjs`, `lib/*.mjs`)**: Exits cleanly so Antigravity respawns the updated sidecar while the open panel reconnects seamlessly.
+
+### Tests
 
 ```bash
 cd sidecars/usage_monitor && npm test
