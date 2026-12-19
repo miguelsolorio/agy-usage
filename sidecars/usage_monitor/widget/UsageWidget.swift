@@ -143,7 +143,7 @@ func formatCompactCountdown(_ iso: String?) -> String {
 func formatResetShort(_ iso: String?) -> String {
     guard let date = parseISO8601(iso) else { return "" }
     let fmt = Calendar.current.isDateInToday(date) ? Formatters.timeOnly : Formatters.dateTime
-    return "Resets \(fmt.string(from: date))"
+    return fmt.string(from: date)
 }
 
 func selectPrimaryBucket(from state: StateMessage?) -> (group: UsageGroup, bucket: UsageBucket)? {
@@ -500,13 +500,13 @@ final class PopoverContentView: NSView {
     var onHoverChange: ((Bool) -> Void)?
     var onToggleResetFormat: (() -> Void)?
 
-    private let padX: CGFloat = 14
-    private let padTop: CGFloat = 12
-    private let padBottom: CGFloat = 13
-    private let textRowH: CGFloat = 16
+    private let padX: CGFloat = 12
+    private let padTop: CGFloat = 11
+    private let padBottom: CGFloat = 12
+    private let textRowH: CGFloat = 15
     private let barH: CGFloat = 4.5
-    private let barGap: CGFloat = 6
-    private let itemGap: CGFloat = 12
+    private let barGap: CGFloat = 5.5
+    private let itemGap: CGFloat = 11
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -589,9 +589,9 @@ final class PopoverContentView: NSView {
             contentContainer.addSubview(empty)
             y += 18 + 8
         } else {
-            let pctW: CGFloat = 36
-            let resetW: CGFloat = useDate ? 132 : 96
-            let colGap: CGFloat = 6
+            let pctW: CGFloat = 33
+            let resetW: CGFloat = useDate ? 86 : 48
+            let colGap: CGFloat = 5
             let titleW = max(90, innerW - pctW - resetW - colGap * 2)
 
             for (idx, item) in flatItems.enumerated() {
@@ -600,10 +600,10 @@ final class PopoverContentView: NSView {
                 let gShort = shortGroupName(item.group.name)
                 let winText = item.bucket.window == "weekly"
                     ? "\(gShort) Weekly"
-                    : (item.bucket.window == "5h" ? "\(gShort) 5-hour" : "\(gShort) \(item.bucket.name)")
+                    : (item.bucket.window == "5h" ? "\(gShort) 5h" : "\(gShort) \(item.bucket.name)")
 
                 let titleLbl = NSTextField(labelWithString: winText)
-                titleLbl.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+                titleLbl.font = NSFont.systemFont(ofSize: 11, weight: .medium)
                 titleLbl.textColor = .labelColor
                 titleLbl.lineBreakMode = .byTruncatingTail
                 titleLbl.frame = NSRect(x: padX, y: y, width: titleW, height: textRowH)
@@ -611,11 +611,11 @@ final class PopoverContentView: NSView {
 
                 let resetStr = useDate
                     ? formatResetShort(item.bucket.reset_time)
-                    : "Resets in \(formatCompactCountdown(item.bucket.reset_time))"
+                    : formatCompactCountdown(item.bucket.reset_time)
                 let resetBtn = NSButton(title: resetStr, target: self, action: #selector(resetFormatClicked))
                 resetBtn.isBordered = false
                 resetBtn.alignment = .right
-                resetBtn.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+                resetBtn.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
                 resetBtn.contentTintColor = .secondaryLabelColor
                 resetBtn.toolTip = "Click to toggle time left / reset date"
                 resetBtn.frame = NSRect(x: padX + titleW + colGap, y: y - 1, width: resetW, height: textRowH + 2)
@@ -625,7 +625,7 @@ final class PopoverContentView: NSView {
                 let pctNum = Int((frac * 100.0).rounded())
                 let pctLbl = NSTextField(labelWithString: "\(pctNum)%")
                 pctLbl.alignment = .right
-                pctLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+                pctLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
                 pctLbl.textColor = .labelColor
                 pctLbl.frame = NSRect(x: padX + innerW - pctW, y: y, width: pctW, height: textRowH)
                 contentContainer.addSubview(pctLbl)
@@ -660,7 +660,12 @@ final class FlippedView: NSView {
 @MainActor
 final class WidgetController: NSObject, NSApplicationDelegate {
     private let hudSize = NSSize(width: 122, height: 32)
-    private let popoverWidth: CGFloat = 334
+    private let popoverWidthRelative: CGFloat = 244
+    private let popoverWidthDate: CGFloat = 268
+
+    private var activePopoverWidth: CGFloat {
+        (currentState?.settings?.resetFormat == "date") ? popoverWidthDate : popoverWidthRelative
+    }
 
     // Interior safe margins inside Antigravity's window (keeps clear of macOS title bar / edges)
     private let insetLeft: CGFloat = 12
@@ -912,7 +917,7 @@ final class WidgetController: NSObject, NSApplicationDelegate {
 
     private func setupPopover() {
         popoverPanel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 150),
+            contentRect: NSRect(x: 0, y: 0, width: popoverWidthRelative, height: 150),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -925,7 +930,7 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         popoverPanel.hidesOnDeactivate = false
         popoverPanel.alphaValue = 0
 
-        popoverView = PopoverContentView(frame: NSRect(x: 0, y: 0, width: popoverWidth, height: 150))
+        popoverView = PopoverContentView(frame: NSRect(x: 0, y: 0, width: popoverWidthRelative, height: 150))
         popoverView.onHoverChange = { [weak self] inside in
             self?.popoverHovered = inside
             self?.updateHoverState()
@@ -971,8 +976,9 @@ final class WidgetController: NSObject, NSApplicationDelegate {
     }
 
     private func updatePopoverContentAndFrame() {
-        let exactH = popoverView.render(state: currentState, width: popoverWidth)
-        let size = NSSize(width: popoverWidth, height: exactH)
+        let w = activePopoverWidth
+        let exactH = popoverView.render(state: currentState, width: w)
+        let size = NSSize(width: w, height: exactH)
 
         let hudFrame = hudPanel.frame
         let boundsRect = lastAGFrame ?? (hudPanel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
