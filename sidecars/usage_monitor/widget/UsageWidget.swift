@@ -87,20 +87,15 @@ func emitAction(_ dict: [String: Any]) {
 enum BarStyle: String {
     case classic
     case mono
-    case ticks
 
     static func from(_ raw: String?) -> BarStyle {
-        switch raw {
-        case "ticks": return .ticks
-        case "mono": return .mono
-        default: return .classic
-        }
+        raw == "mono" ? .mono : .classic
     }
 }
 
 func healthColor(remaining: Double, style: BarStyle = .classic) -> NSColor {
     if remaining > 0.50 {
-        if style == .mono || style == .ticks {
+        if style == .mono {
             return NSColor.labelColor.withAlphaComponent(0.92)
         }
         return NSColor(calibratedRed: 0.06, green: 0.82, blue: 0.48, alpha: 1.0) // crisp emerald
@@ -278,7 +273,7 @@ struct AntigravityWindowTracker {
     }
 }
 
-// MARK: - Capsule & Segmented-Tick Progress Bar View
+// MARK: - Capsule Progress Bar View
 
 final class UsageBarView: NSView {
     var fraction: Double = 0 {
@@ -290,40 +285,10 @@ final class UsageBarView: NSView {
     var indeterminate: Bool = false {
         didSet { needsDisplay = true }
     }
-    var barStyle: BarStyle = .classic {
-        didSet { needsDisplay = true }
-    }
-    var tickCount: Int = 8 {
-        didSet { needsDisplay = true }
-    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         let rect = bounds
-
-        if barStyle == .ticks {
-            let n = max(4, tickCount)
-            let gap: CGFloat = rect.width < 80 ? 2.0 : 2.5
-            let segW = max(1.5, (rect.width - gap * CGFloat(n - 1)) / CGFloat(n))
-            let cornerR = min(2.0, segW / 2.0)
-            let clamped = max(0.0, min(1.0, fraction))
-            let litCount = indeterminate
-                ? (n / 3)
-                : (clamped <= 0 ? 0 : min(n, max(1, Int((clamped * Double(n)).rounded()))))
-
-            let trackCol = NSColor.labelColor.withAlphaComponent(0.14)
-            let litCol = indeterminate ? NSColor.secondaryLabelColor.withAlphaComponent(0.45) : fillColor
-
-            for i in 0..<n {
-                let x = CGFloat(i) * (segW + gap)
-                let segRect = NSRect(x: x, y: 0, width: segW, height: rect.height)
-                let p = NSBezierPath(roundedRect: segRect, xRadius: cornerR, yRadius: cornerR)
-                (i < litCount ? litCol : trackCol).setFill()
-                p.fill()
-            }
-            return
-        }
-
         let radius = rect.height / 2.0
         let trackPath = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         NSColor.labelColor.withAlphaComponent(0.15).setFill()
@@ -444,10 +409,7 @@ final class HUDCapsuleView: NSView {
         let padL = max(8, round(h * 0.28))
         let padR = max(9, round(h * 0.31))
         let logoSide = max(14, round(h * 0.56))
-        let isTicks = (barView.barStyle == .ticks)
-        let barH = isTicks
-            ? max(9.0, round(h * 0.34))
-            : max(4.0, (h * 0.17 * 2).rounded() / 2.0)
+        let barH = max(4.0, (h * 0.17 * 2).rounded() / 2.0)
         let fontSize = max(10.0, (h * 0.36 * 2).rounded() / 2.0)
 
         pctLabel.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
@@ -460,7 +422,6 @@ final class HUDCapsuleView: NSView {
         let barW = max(22, w - barX - gapR - pctW - padR)
 
         logoImageView.frame = NSRect(x: padL, y: (h - logoSide) / 2.0, width: logoSide, height: logoSide)
-        barView.tickCount = max(6, min(20, Int((barW / 5.6).rounded())))
         barView.frame = NSRect(x: barX, y: (h - barH) / 2.0, width: barW, height: barH)
         pctLabel.frame = NSRect(x: w - padR - pctW, y: (h - pctH) / 2.0 - 0.5, width: pctW, height: pctH)
         statusDot.frame = NSRect(x: w - padR + 1, y: h - 9, width: 4, height: 4)
@@ -611,11 +572,6 @@ final class HUDCapsuleView: NSView {
     func update(state: StateMessage?) {
         let mode = (state?.settings?.displayMode == "used") ? "used" : "remaining"
         let style = BarStyle.from(state?.settings?.barStyle)
-        let styleChanged = (barView.barStyle != style)
-        barView.barStyle = style
-        if styleChanged {
-            layoutSubviewsProportionally()
-        }
 
         if let primary = selectPrimaryBucket(from: state) {
             let b = primary.bucket
@@ -804,8 +760,6 @@ final class PopoverContentView: NSView {
         let mode = (state?.settings?.displayMode == "used") ? "used" : "remaining"
         let useDate = (state?.settings?.resetFormat == "date")
         let style = BarStyle.from(state?.settings?.barStyle)
-        let effectiveBarH: CGFloat = (style == .ticks) ? 9.0 : barH
-
         var y: CGFloat = padTop
 
         // Single clean header: [Logo] Antigravity       Left ↑↓   ↻
@@ -924,14 +878,12 @@ final class PopoverContentView: NSView {
 
                 y += textRowH + barGap
 
-                let bar = UsageBarView(frame: NSRect(x: padX, y: y, width: innerW, height: effectiveBarH))
-                bar.barStyle = style
-                bar.tickCount = max(18, min(36, Int((innerW / 7.5).rounded())))
+                let bar = UsageBarView(frame: NSRect(x: padX, y: y, width: innerW, height: barH))
                 bar.fraction = frac
                 bar.fillColor = healthColor(remaining: item.bucket.remaining_fraction, style: style)
                 contentContainer.addSubview(bar)
 
-                y += effectiveBarH
+                y += barH
             }
         }
 
@@ -1436,11 +1388,6 @@ final class WidgetController: NSObject, NSApplicationDelegate {
         styleMono.state = (barStyle == .mono) ? .on : .off
         menu.addItem(styleMono)
 
-        let styleTicks = NSMenuItem(title: "Bar Style: Ticks", action: #selector(menuStyleTicks), keyEquivalent: "")
-        styleTicks.target = self
-        styleTicks.state = (barStyle == .ticks) ? .on : .off
-        menu.addItem(styleTicks)
-
         menu.addItem(.separator())
 
         let resetPos = NSMenuItem(title: "Reset Position", action: #selector(menuResetPosition), keyEquivalent: "")
@@ -1463,7 +1410,6 @@ final class WidgetController: NSObject, NSApplicationDelegate {
     @objc private func menuModeUsed() { emitAction(["action": "set_mode", "mode": "used"]) }
     @objc private func menuStyleClassic() { emitAction(["action": "set_bar_style", "barStyle": "classic"]) }
     @objc private func menuStyleMono() { emitAction(["action": "set_bar_style", "barStyle": "mono"]) }
-    @objc private func menuStyleTicks() { emitAction(["action": "set_bar_style", "barStyle": "ticks"]) }
     @objc private func menuResetPosition() {
         relPos = SavedPosition(rx: 1.0, ry: 0.0)
         if let agFrame = lastAGFrame {

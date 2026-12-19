@@ -309,15 +309,6 @@
   function renderQuotaBar(frac, remFraction, barStyle) {
     const pct = Math.round(frac * 100);
     const h = healthClass(remFraction);
-    if (barStyle === 'ticks') {
-      const totalTicks = 32;
-      const litCount = frac <= 0 ? 0 : Math.min(totalTicks, Math.max(1, Math.round(frac * totalTicks)));
-      let segs = '';
-      for (let i = 0; i < totalTicks; i++) {
-        segs += `<span class="tick-seg${i < litCount ? ` lit ${h}` : ''}"></span>`;
-      }
-      return `<div class="tick-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">${segs}</div>`;
-    }
     const monoClass = barStyle === 'mono' ? ' mono' : '';
     return `
       <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
