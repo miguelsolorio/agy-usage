@@ -361,6 +361,18 @@ body {
   line-height: 1.2;
 }
 
+.group-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.group-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
 .group-accent {
   width: 3px;
   height: 12px;
