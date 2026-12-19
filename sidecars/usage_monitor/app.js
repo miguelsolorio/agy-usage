@@ -3,6 +3,8 @@
  */
 (() => {
   const UI_POLL_MS = 10000;
+  const HOT_RELOAD_POLL_MS = 2000;
+  const UI_STATE_STORAGE_KEY = 'agy-usage-hot-reload-state';
   const $ = (id) => document.getElementById(id);
 
   let latestPayload = null;
@@ -12,6 +14,13 @@
   let requestSeq = 0;
   let cooldownUntilMs = 0;
   let rateLimited = false;
+  let consecutiveNetErrors = 0;
+  let reloading = false;
+  let pendingRestoreScrollY = null;
+  let loadedUiCore = document.documentElement.dataset.uiCore || null;
+  let loadedCssHash = document.documentElement.dataset.cssHash || null;
+  let loadedBootId = document.documentElement.dataset.bootId || null;
+
   let settingsOpen = false;
   let rawOpen = false;
   let activeRange = '7d';      // '24h' | '7d'
@@ -19,6 +28,76 @@
   let hoveredBarIdx = null;
   let hoveredModelId = null;
   const expandedRows = new Set();
+
+  // Restore transient UI state across hot reloads
+  try {
+    const savedRaw = sessionStorage.getItem(UI_STATE_STORAGE_KEY);
+    if (savedRaw) {
+      sessionStorage.removeItem(UI_STATE_STORAGE_KEY);
+      const saved = JSON.parse(savedRaw);
+      if (saved?.activeRange === '24h' || saved?.activeRange === '7d') activeRange = saved.activeRange;
+      if (saved?.activityMetric === 'fresh' || saved?.activityMetric === 'turns') activityMetric = saved.activityMetric;
+      if (typeof saved?.settingsOpen === 'boolean') settingsOpen = saved.settingsOpen;
+      if (Array.isArray(saved?.expandedRows)) {
+        for (const id of saved.expandedRows) expandedRows.add(id);
+      }
+      if (Number.isFinite(saved?.scrollY)) pendingRestoreScrollY = saved.scrollY;
+    }
+  } catch {
+    // sessionStorage unavailable
+  }
+
+  function hotSwapStylesheet(nextCssHash) {
+    const oldLink = document.querySelector('link[rel="stylesheet"][href*="/styles.css"]');
+    if (!oldLink) return;
+    const nextLink = document.createElement('link');
+    nextLink.rel = 'stylesheet';
+    nextLink.href = `/styles.css?v=${encodeURIComponent(nextCssHash)}`;
+    nextLink.onload = () => oldLink.remove();
+    nextLink.onerror = () => nextLink.remove();
+    oldLink.insertAdjacentElement('afterend', nextLink);
+  }
+
+  function triggerUiReload() {
+    if (reloading) return;
+    reloading = true;
+    try {
+      sessionStorage.setItem(
+        UI_STATE_STORAGE_KEY,
+        JSON.stringify({
+          activeRange,
+          activityMetric,
+          settingsOpen,
+          expandedRows: [...expandedRows],
+          scrollY: window.scrollY,
+        })
+      );
+    } catch {
+      // ignore
+    }
+    location.reload();
+  }
+
+  function checkHotReloadVersion(info) {
+    if (!info || reloading) return;
+    if (!loadedUiCore && info.uiCoreHash) loadedUiCore = info.uiCoreHash;
+    if (!loadedCssHash && info.cssHash) loadedCssHash = info.cssHash;
+    if (!loadedBootId && info.bootId) loadedBootId = info.bootId;
+
+    if (info.uiCoreHash && loadedUiCore && info.uiCoreHash !== loadedUiCore) {
+      triggerUiReload();
+      return;
+    }
+    if (info.cssHash && loadedCssHash && info.cssHash !== loadedCssHash) {
+      loadedCssHash = info.cssHash;
+      hotSwapStylesheet(info.cssHash);
+    }
+    if (info.bootId && loadedBootId && info.bootId !== loadedBootId) {
+      loadedBootId = info.bootId;
+      latestTag = null;
+      loadUsage(false);
+    }
+  }
 
   const SERIES_COLORS = ['var(--s0)', 'var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
   const forcedTheme = new URLSearchParams(location.search).get('theme');
@@ -37,6 +116,15 @@
         root.setProperty('--secondary-foreground', '#c6ccd5');
         root.setProperty('--muted-foreground', '#8a929e');
         root.setProperty('--border', 'rgba(255, 255, 255, 0.085)');
+      } else {
+        root.setProperty('--background', '#f4f5f7');
+        root.setProperty('--card', '#ffffff');
+        root.setProperty('--secondary', '#e8eaed');
+        root.setProperty('--muted', '#eef0f3');
+        root.setProperty('--foreground', '#17191c');
+        root.setProperty('--secondary-foreground', '#3b4046');
+        root.setProperty('--muted-foreground', '#646c75');
+        root.setProperty('--border', 'rgba(0, 0, 0, 0.09)');
       }
       return;
     }
@@ -99,6 +187,7 @@
 
   function syncMetaUI(meta) {
     if (!meta) return;
+    checkHotReloadVersion(meta);
     cooldownUntilMs = meta.cooldownMs > 0 ? Date.now() + meta.cooldownMs : 0;
     rateLimited = Boolean(meta.rateLimited);
 
@@ -138,6 +227,7 @@
       }
       // Drop stale responses superseded by a newer mutation or refresh
       if (seq !== requestSeq) return;
+      consecutiveNetErrors = 0;
       if (data?.unchanged && latestPayload) {
         latestPayload.meta = data.meta;
         syncMetaUI(data.meta);
@@ -146,8 +236,23 @@
       latestTag = data?.tag || null;
       latestPayload = data;
       render(latestPayload);
+      if (pendingRestoreScrollY !== null) {
+        const y = pendingRestoreScrollY;
+        pendingRestoreScrollY = null;
+        requestAnimationFrame(() => window.scrollTo(0, y));
+      }
     } catch (err) {
-      if (seq === requestSeq) showError(err.message);
+      if (seq === requestSeq) {
+        consecutiveNetErrors += 1;
+        // Tolerate brief disconnects while the sidecar hot-restarts
+        if (consecutiveNetErrors <= 3 && !forceRefresh) {
+          setTimeout(() => {
+            if (!document.hidden) loadUsage(false);
+          }, 600);
+        } else {
+          showError(err.message);
+        }
+      }
     } finally {
       fetching = false;
       syncRefreshButton();
@@ -349,15 +454,38 @@
     if (lower.includes('gemini')) {
       return `
         <span class="group-icons" aria-hidden="true">
-          <svg class="group-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
+          <svg class="group-icon" width="15" height="15" viewBox="0 0 65 65" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <mask id="gem25_mask" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="65" height="65">
+              <path d="M32.447 0c.68 0 1.273.465 1.439 1.125a38.904 38.904 0 001.999 5.905c2.152 5 5.105 9.376 8.854 13.125 3.751 3.75 8.126 6.703 13.125 8.855a38.98 38.98 0 005.906 1.999c.66.166 1.124.758 1.124 1.438 0 .68-.464 1.273-1.125 1.439a38.902 38.902 0 00-5.905 1.999c-5 2.152-9.375 5.105-13.125 8.854-3.749 3.751-6.702 8.126-8.854 13.125a38.973 38.973 0 00-2 5.906 1.485 1.485 0 01-1.438 1.124c-.68 0-1.272-.464-1.438-1.125a38.913 38.913 0 00-2-5.905c-2.151-5-5.103-9.375-8.854-13.125-3.75-3.749-8.125-6.702-13.125-8.854a38.973 38.973 0 00-5.905-2A1.485 1.485 0 010 32.448c0-.68.465-1.272 1.125-1.438a38.903 38.903 0 005.905-2c5-2.151 9.376-5.104 13.125-8.854 3.75-3.749 6.703-8.125 8.855-13.125a38.972 38.972 0 001.999-5.905A1.485 1.485 0 0132.447 0z" fill="#000"/>
+              <path d="M32.447 0c.68 0 1.273.465 1.439 1.125a38.904 38.904 0 001.999 5.905c2.152 5 5.105 9.376 8.854 13.125 3.751 3.75 8.126 6.703 13.125 8.855a38.98 38.98 0 005.906 1.999c.66.166 1.124.758 1.124 1.438 0 .68-.464 1.273-1.125 1.439a38.902 38.902 0 00-5.905 1.999c-5 2.152-9.375 5.105-13.125 8.854-3.749 3.751-6.702 8.126-8.854 13.125a38.973 38.973 0 00-2 5.906 1.485 1.485 0 01-1.438 1.124c-.68 0-1.272-.464-1.438-1.125a38.913 38.913 0 00-2-5.905c-2.151-5-5.103-9.375-8.854-13.125-3.75-3.749-8.125-6.702-13.125-8.854a38.973 38.973 0 00-5.905-2A1.485 1.485 0 010 32.448c0-.68.465-1.272 1.125-1.438a38.903 38.903 0 005.905-2c5-2.151 9.376-5.104 13.125-8.854 3.75-3.749 6.703-8.125 8.855-13.125a38.972 38.972 0 001.999-5.905A1.485 1.485 0 0132.447 0z" fill="url(#gem25_p0)"/>
+            </mask>
+            <g mask="url(#gem25_mask)">
+              <g filter="url(#gem25_f0)"><path d="M-5.859 50.734c7.498 2.663 16.116-2.33 19.249-11.152 3.133-8.821-.406-18.131-7.904-20.794-7.498-2.663-16.116 2.33-19.25 11.151-3.132 8.822.407 18.132 7.905 20.795z" fill="#FFE432"/></g>
+              <g filter="url(#gem25_f1)"><path d="M27.433 21.649c10.3 0 18.651-8.535 18.651-19.062 0-10.528-8.35-19.062-18.651-19.062S8.78-7.94 8.78 2.587c0 10.527 8.35 19.062 18.652 19.062z" fill="#FC413D"/></g>
+              <g filter="url(#gem25_f2)"><path d="M20.184 82.608c10.753-.525 18.918-12.244 18.237-26.174-.68-13.93-9.95-24.797-20.703-24.271C6.965 32.689-1.2 44.407-.519 58.337c.681 13.93 9.95 24.797 20.703 24.271z" fill="#00B95C"/></g>
+              <g filter="url(#gem25_f3)"><path d="M20.184 82.608c10.753-.525 18.918-12.244 18.237-26.174-.68-13.93-9.95-24.797-20.703-24.271C6.965 32.689-1.2 44.407-.519 58.337c.681 13.93 9.95 24.797 20.703 24.271z" fill="#00B95C"/></g>
+              <g filter="url(#gem25_f4)"><path d="M30.954 74.181c9.014-5.485 11.427-17.976 5.389-27.9-6.038-9.925-18.241-13.524-27.256-8.04-9.015 5.486-11.428 17.977-5.39 27.902 6.04 9.924 18.242 13.523 27.257 8.038z" fill="#00B95C"/></g>
+              <g filter="url(#gem25_f5)"><path d="M67.391 42.993c10.132 0 18.346-7.91 18.346-17.666 0-9.757-8.214-17.667-18.346-17.667s-18.346 7.91-18.346 17.667c0 9.757 8.214 17.666 18.346 17.666z" fill="#3186FF"/></g>
+              <g filter="url(#gem25_f6)"><path d="M-13.065 40.944c9.33 7.094 22.959 4.869 30.442-4.972 7.483-9.84 5.987-23.569-3.343-30.663C4.704-1.786-8.924.439-16.408 10.28c-7.483 9.84-5.986 23.57 3.343 30.664z" fill="#FBBC04"/></g>
+              <g filter="url(#gem25_f7)"><path d="M34.74 51.43c11.135 7.656 25.896 5.524 32.968-4.764 7.073-10.287 3.779-24.832-7.357-32.488C49.215 6.52 34.455 8.654 27.382 18.94c-7.072 10.288-3.779 24.833 7.357 32.49z" fill="#3186FF"/></g>
+              <g filter="url(#gem25_f8)"><path d="M54.984-2.336c2.833 3.852-.808 11.34-8.131 16.727-7.324 5.387-15.557 6.631-18.39 2.78-2.833-3.853.807-11.342 8.13-16.728 7.324-5.387 15.558-6.631 18.39-2.78z" fill="#749BFF"/></g>
+              <g filter="url(#gem25_f9)"><path d="M31.727 16.104C43.053 5.598 46.94-8.626 40.41-15.666c-6.53-7.04-21.006-4.232-32.332 6.274s-15.214 24.73-8.683 31.77c6.53 7.04 21.006 4.232 32.332-6.274z" fill="#FC413D"/></g>
+              <g filter="url(#gem25_f10)"><path d="M8.51 53.838c6.732 4.818 14.46 5.55 17.262 1.636 2.802-3.915-.384-10.994-7.116-15.812-6.731-4.818-14.46-5.55-17.261-1.636-2.802 3.915.383 10.994 7.115 15.812z" fill="#FFEE48"/></g>
+            </g>
             <defs>
-              <linearGradient id="gem-spark" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#4796E3"/>
-                <stop offset="55%" stop-color="#8E75B2"/>
-                <stop offset="100%" stop-color="#22D3EE"/>
-              </linearGradient>
+              <filter id="gem25_f0" x="-19.824" y="13.152" width="39.274" height="43.217" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="2.46"/></filter>
+              <filter id="gem25_f1" x="-15.001" y="-40.257" width="84.868" height="85.688" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="11.891"/></filter>
+              <filter id="gem25_f2" x="-20.776" y="11.927" width="79.454" height="90.916" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="10.109"/></filter>
+              <filter id="gem25_f3" x="-20.776" y="11.927" width="79.454" height="90.916" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="10.109"/></filter>
+              <filter id="gem25_f4" x="-19.845" y="15.459" width="79.731" height="81.505" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="10.109"/></filter>
+              <filter id="gem25_f5" x="29.832" y="-11.552" width="75.117" height="73.758" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="9.606"/></filter>
+              <filter id="gem25_f6" x="-38.583" y="-16.253" width="78.135" height="78.758" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="8.706"/></filter>
+              <filter id="gem25_f7" x="8.107" y="-5.966" width="78.877" height="77.539" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="7.775"/></filter>
+              <filter id="gem25_f8" x="13.587" y="-18.488" width="56.272" height="51.81" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="6.957"/></filter>
+              <filter id="gem25_f9" x="-15.526" y="-31.297" width="70.856" height="69.306" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="5.876"/></filter>
+              <filter id="gem25_f10" x="-14.168" y="20.964" width="55.501" height="51.571" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="7.273"/></filter>
+              <linearGradient id="gem25_p0" x1="18.447" y1="43.42" x2="52.153" y2="15.004" gradientUnits="userSpaceOnUse"><stop stop-color="#4893FC"/><stop offset=".27" stop-color="#4893FC"/><stop offset=".777" stop-color="#969DFF"/><stop offset="1" stop-color="#BD99FE"/></linearGradient>
             </defs>
-            <path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" fill="url(#gem-spark)"/>
           </svg>
         </span>
       `;
@@ -618,14 +746,13 @@
       return;
     }
 
-    const W = 340;
-    const H = 88;
-    const padT = 8;
-    const padB = 18;
-    const plotH = H - padT - padB;
+    const W = Math.max(180, Math.round(wrap.clientWidth || 340));
+    const H = 72;
+    const padT = 6;
+    const plotH = H - padT - 1;
     const n = buckets.length;
     const slotW = W / n;
-    const barGap = n > 12 ? 2.5 : 8;
+    const barGap = n > 12 ? Math.max(2, Math.min(4, slotW * 0.22)) : Math.max(8, Math.min(14, slotW * 0.2));
     const barW = Math.max(4, slotW - barGap);
 
     const gridYs = [0.5, 1.0].map((f) => {
@@ -643,27 +770,44 @@
       const fill = v === 0
         ? 'currentColor'
         : isActive
-          ? 'var(--primary)'
+          ? 'var(--accent)'
           : 'var(--s0)';
       const opacity = v === 0 ? 0.1 : (hoveredBarIdx !== null && !isActive ? 0.42 : 0.88);
-      const showLbl = n <= 7 || i % 6 === 0 || i === n - 1;
-      const lblX = (i * slotW + slotW / 2).toFixed(1);
 
       return `
         <g class="bar-hit" data-bar-idx="${i}">
           <rect x="${(i * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent"/>
-          <rect class="bar-rect" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${fill}" fill-opacity="${opacity}"/>
-          ${showLbl ? `<text x="${lblX}" y="${H - 3}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.5">${esc(b.label)}</text>` : ''}
+          <rect class="bar-rect" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2.5" fill="${fill}" fill-opacity="${opacity}"/>
         </g>
       `;
     }).join('');
 
+    let axisHtml;
+    if (n <= 7) {
+      axisHtml = `
+        <div class="bar-axis bar-axis-grid" style="grid-template-columns: repeat(${n}, 1fr)">
+          ${buckets.map((b) => `<span class="bar-axis-lbl">${esc(b.label)}</span>`).join('')}
+        </div>
+      `;
+    } else {
+      const ticks = buckets
+        .map((b, i) => {
+          if (i !== 0 && i % 6 !== 0 && i !== n - 1) return '';
+          const pct = ((i + 0.5) / n) * 100;
+          const alignClass = i === 0 ? ' start' : i === n - 1 ? ' end' : '';
+          return `<span class="bar-axis-tick${alignClass}" style="left:${pct.toFixed(2)}%">${esc(b.label)}</span>`;
+        })
+        .join('');
+      axisHtml = `<div class="bar-axis bar-axis-abs">${ticks}</div>`;
+    }
+
     wrap.innerHTML = `
-      <svg class="bar-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Activity bar chart">
+      <svg class="bar-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Activity bar chart">
         ${gridYs}
         <line x1="0" y1="${padT + plotH}" x2="${W}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.14"/>
         ${bars}
       </svg>
+      ${axisHtml}
     `;
   }
 
@@ -722,12 +866,12 @@
     sec.classList.remove('hidden');
     metaEl.textContent = `${pts.length} snapshots · ${mode === 'used' ? 'Used %' : 'Left %'}`;
 
-    const W = 340;
-    const H = 74;
-    const padL = 24;
-    const padR = 6;
-    const padT = 6;
-    const padB = 14;
+    const W = Math.max(160, Math.round((wrap.clientWidth || 340) - 28));
+    const H = 60;
+    const padL = 2;
+    const padR = 5;
+    const padT = 5;
+    const padB = 5;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
@@ -752,10 +896,7 @@
 
     const grid = [0, 0.5, 1].map((v) => {
       const y = yOf(v).toFixed(1);
-      return `
-        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="2 3"/>
-        <text x="${padL - 4}" y="${Number(y) + 3}" text-anchor="end" font-size="8.5" fill="currentColor" opacity="0.45">${Math.round(v * 100)}</text>
-      `;
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="2 3"/>`;
     }).join('');
 
     const paths = series.map((s) => {
@@ -769,8 +910,8 @@
       const d = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
       const last = coords[coords.length - 1];
       return `
-        <path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.2" fill="${s.color}"/>
+        <path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.6" fill="${s.color}"/>
       `;
     }).join('');
 
@@ -785,12 +926,23 @@
     const endLbl = fmtAxis(maxT);
 
     wrap.innerHTML = `
-      <svg class="curve-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Recorded quota curve">
-        ${grid}
-        ${paths}
-        <text x="${padL}" y="${H - 2}" font-size="8.5" fill="currentColor" opacity="0.5">${esc(startLbl)}</text>
-        <text x="${W - padR}" y="${H - 2}" text-anchor="end" font-size="8.5" fill="currentColor" opacity="0.5">${esc(endLbl)}</text>
-      </svg>
+      <div class="curve-frame">
+        <div class="curve-yaxis" aria-hidden="true">
+          <span>100</span>
+          <span>50</span>
+          <span>0</span>
+        </div>
+        <div class="curve-plot-col">
+          <svg class="curve-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Recorded quota curve">
+            ${grid}
+            ${paths}
+          </svg>
+          <div class="curve-xaxis">
+            <span>${esc(startLbl)}</span>
+            <span>${esc(endLbl)}</span>
+          </div>
+        </div>
+      </div>
       <div class="curve-legend">
         ${series.map((s) => `<span class="curve-legend-item"><span class="curve-swatch" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('')}
       </div>
@@ -919,7 +1071,7 @@
       const b = win?.buckets?.[idx];
       const v = b ? (activityMetric === 'turns' ? b.turns : b.fresh) : 0;
       const isActive = hoveredBarIdx === idx;
-      rect.setAttribute('fill', v === 0 ? 'currentColor' : isActive ? 'var(--primary)' : 'var(--s0)');
+      rect.setAttribute('fill', v === 0 ? 'currentColor' : isActive ? 'var(--accent)' : 'var(--s0)');
       rect.setAttribute('fill-opacity', String(v === 0 ? 0.1 : hoveredBarIdx !== null && !isActive ? 0.42 : 0.88));
     });
   }
@@ -1067,6 +1219,57 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadUsage(false);
   });
+
+  // Keep chart SVG viewBoxes matched 1:1 to panel width on resize (zero stretching)
+  if (typeof ResizeObserver === 'function') {
+    let lastChartWidth = 0;
+    let resizeRaf = 0;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect?.width || 0);
+      if (!w || w === lastChartWidth) return;
+      lastChartWidth = w;
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (!latestPayload?.usage) return;
+        renderActivityChart(latestPayload.insights?.windows?.[activeRange] || null);
+        renderQuotaCurve(
+          latestPayload.history || [],
+          latestPayload.usage,
+          latestPayload.settings?.displayMode || 'remaining'
+        );
+      });
+    });
+    ro.observe($('insights-view'));
+  }
+
+  // Sync initial button states if restored from hot-reload sessionStorage
+  if (settingsOpen) {
+    $('settings-btn').classList.add('active');
+    $('settings-btn').setAttribute('aria-pressed', 'true');
+    $('settings-drawer').classList.remove('hidden');
+  }
+  document.querySelectorAll('.range-btn').forEach((b) => {
+    const active = b.dataset.range === activeRange;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('.metric-btn').forEach((b) => {
+    const active = b.dataset.metric === activityMetric;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+
+  // Lightweight hot-reload version check while sidecar panel is visible
+  setInterval(async () => {
+    if (document.hidden || reloading) return;
+    try {
+      const info = await apiFetch('/api/version', { method: 'GET' });
+      checkHotReloadVersion(info);
+    } catch {
+      // ignore transient disconnect during backend restart
+    }
+  }, HOT_RELOAD_POLL_MS);
 
   loadUsage(false);
   setInterval(() => {

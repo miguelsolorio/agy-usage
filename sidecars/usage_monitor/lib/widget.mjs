@@ -184,6 +184,13 @@ export function createWidgetSupervisor({
     }
   }
 
+  function restart() {
+    if (shuttingDown || !getSettings().widgetEnabled || !canRun()) return;
+    stop({ permanent: false });
+    widgetRestarts = 0;
+    start();
+  }
+
   function resetRestarts() {
     widgetRestarts = 0;
   }
@@ -195,6 +202,7 @@ export function createWidgetSupervisor({
     pushState,
     start,
     stop,
+    restart,
     resetRestarts,
   };
 }

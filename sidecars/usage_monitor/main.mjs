@@ -19,6 +19,7 @@ import { UI_LIMITS } from './lib/constants.mjs';
 import { computeBurnRates, downsampleHistory, loadHistory, recordHistory } from './lib/history.mjs';
 import { createInsightsCollector } from './lib/insights.mjs';
 import { createPoller } from './lib/poller.mjs';
+import { createHotReloader } from './lib/reloader.mjs';
 import { createApp } from './lib/server.mjs';
 import { loadSettings, sanitizeSettings, saveSettings } from './lib/settings.mjs';
 import { fetchAgyUsage, resolveAgyBinary } from './lib/usage.mjs';
@@ -42,6 +43,7 @@ const HISTORY_PATH = join(DATA_DIR, 'history.jsonl');
 const WIDGET_BIN = join(__dirname, 'bin', 'agy-usage-widget');
 const LOGO_PNG = join(PLUGIN_ROOT, 'assets', 'antigravity-logo.png');
 const AGY_BIN = resolveAgyBinary();
+const BOOT_ID = `${process.pid}-${Date.now().toString(36)}`;
 
 let settings = loadSettings(SETTINGS_PATH);
 let history = loadHistory(HISTORY_PATH);
@@ -198,6 +200,7 @@ function handleWidgetAction(msg) {
 
 function buildMeta() {
   const throttle = poller.getThrottleMeta();
+  const versions = reloader.getVersions();
   return {
     lastUpdated: poller.state.lastUpdated,
     stale: poller.state.stale,
@@ -207,6 +210,8 @@ function buildMeta() {
     backoffMs: throttle.backoffMs,
     rateLimited: throttle.rateLimited,
     pollingPaused: throttle.pollingPaused,
+    bootId: BOOT_ID,
+    ...versions,
     agyBin: AGY_BIN,
     platform: process.platform,
     widgetAvailable: widget.canRun(),
@@ -248,9 +253,36 @@ let cleanedUp = false;
 function cleanup() {
   if (cleanedUp) return;
   cleanedUp = true;
+  reloader.stop();
   poller.stop();
   widget.stop({ permanent: true });
 }
+
+const { app, ResponseCtor } = await createApp();
+
+const reloader = createHotReloader({
+  sidecarDir: __dirname,
+  pluginRoot: PLUGIN_ROOT,
+  widgetBin: WIDGET_BIN,
+  onUiChange: (_next, { cssOnly }) => {
+    poller.bumpVersion();
+    console.log(`[agy-usage] hot-reload: ${cssOnly ? 'CSS' : 'UI assets'} updated`);
+  },
+  onWidgetChange: () => {
+    console.log('[agy-usage] hot-reload: restarting native macOS HUD widget');
+    widget.restart();
+  },
+  onBackendChange: async () => {
+    console.log('[agy-usage] hot-reload: backend files changed; restarting sidecar');
+    cleanup();
+    try {
+      await app.close?.();
+    } catch {
+      // ignore close errors
+    }
+    process.exit(0);
+  },
+});
 
 process.on('SIGINT', () => {
   cleanup();
@@ -271,11 +303,20 @@ const STATIC_FILES = {
   '/app.js': [join(__dirname, 'app.js'), 'application/javascript; charset=utf-8'],
   '/logo.svg': [join(PLUGIN_ROOT, 'assets', 'logo.svg'), 'image/svg+xml'],
   '/logo.png': [join(PLUGIN_ROOT, 'assets', 'antigravity-logo.png'), 'image/png'],
+  '/gemini-logo.svg': [join(PLUGIN_ROOT, 'assets', 'gemini-logo.svg'), 'image/svg+xml'],
 };
 
-const { app, ResponseCtor } = await createApp();
-
-app.page('/', () => readFileSync(join(__dirname, 'index.html'), 'utf-8'));
+app.page('/', () => {
+  const { cssHash, uiCoreHash } = reloader.getVersions();
+  const html = readFileSync(join(__dirname, 'index.html'), 'utf-8')
+    .replace('<html ', `<html data-ui-core="${uiCoreHash}" data-css-hash="${cssHash}" data-boot-id="${BOOT_ID}" `)
+    .replace('href="/styles.css"', `href="/styles.css?v=${cssHash}"`)
+    .replace('src="/app.js"', `src="/app.js?v=${uiCoreHash}"`);
+  return new ResponseCtor(html, {
+    contentType: 'text/html; charset=utf-8',
+    headers: { 'Cache-Control': 'no-store' },
+  });
+});
 
 for (const [route, [filePath, contentType]] of Object.entries(STATIC_FILES)) {
   app.api(
@@ -283,11 +324,20 @@ for (const [route, [filePath, contentType]] of Object.entries(STATIC_FILES)) {
     () =>
       new ResponseCtor(readFileSync(filePath), {
         contentType,
-        headers: { 'Cache-Control': 'no-cache' },
+        headers: { 'Cache-Control': 'no-store' },
       }),
     'GET'
   );
 }
+
+app.api(
+  '/api/version',
+  () => ({
+    bootId: BOOT_ID,
+    ...reloader.getVersions(),
+  }),
+  'GET'
+);
 
 app.api(
   '/api/usage',
@@ -340,7 +390,10 @@ app.api(
   'POST'
 );
 
-// Start floating HUD + initial fetch + web server
+// Start hot-reloader + floating HUD + initial fetch + web server
+if (process.env.AGY_USAGE_DISABLE_HOT_RELOAD !== '1') {
+  reloader.start();
+}
 widget.start();
 poller.refreshUsage({ source: 'boot' });
 app.run();

@@ -833,7 +833,7 @@ final class PopoverContentView: NSView {
         let style = BarStyle.from(state?.settings?.barStyle)
         var y: CGFloat = padTop
 
-        // Single clean header: [Logo] Antigravity       Left ↑↓   ↻
+        // Single clean header: [Logo] Usage             Left ↑↓   ↻
         let headerH: CGFloat = 18
         let rightX = width - padX
 
@@ -842,7 +842,7 @@ final class PopoverContentView: NSView {
         logoView.image = logoImage
         contentContainer.addSubview(logoView)
 
-        let brandLbl = NSTextField(labelWithString: "Antigravity")
+        let brandLbl = NSTextField(labelWithString: "Usage")
         brandLbl.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         brandLbl.textColor = .labelColor
         brandLbl.frame = NSRect(x: padX + 21, y: y + 1, width: 86, height: 16)

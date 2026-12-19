@@ -9,9 +9,9 @@ A frosted-glass capsule (`122×32pt`) constrained strictly inside your active An
 ![Antigravity Usage floating capsule HUD and stacked hover detail card](assets/screenshots/hud-hover.png)
 
 - **At-a-glance pill**: Official Antigravity logo, color-coded weekly quota bar, and live percentage.
-- **Hover for full details**: Shows `Gemini Weekly`, `Gemini 5-hour`, `Claude & GPT Weekly`, and `Claude & GPT 5-hour` with stacked full-width bars and reset timers.
-- **Click any reset timer** to toggle between relative time left (`Resets in 2d 14h`) and exact reset date/time (`Resets Dec 21, 10:39 PM`), synced with the side panel.
-- **Drag anywhere inside Antigravity**: Position is stored relative to the Antigravity window so moving or resizing the app carries the HUD with it. Right-click the pill for Refresh, Remaining/Used mode, Reset Position, or Hide.
+- **Hover for full details**: Shows `Gemini` and `Claude` / `GPT` weekly and 5-hour limits with stacked full-width bars, inline reset timers, and quick `Left ↑↓` / `↻` controls.
+- **Click any reset timer** to toggle between relative time left (`resets in 2d 12h`) and exact reset date/time (`resets Dec 22, 6:39 AM`), synced with the side panel.
+- **Drag & edge-resize anywhere inside Antigravity**: Position and custom pill/hover-card dimensions are persisted relative to the Antigravity window so moving or resizing the app carries the HUD with it. Right-click the pill for Refresh, Remaining/Used mode, Classic/Monochrome bar style, Reset Position, Reset Size, or Hide.
 
 ## Sidecar Panel — Telemetry Ledger & Insights
 
@@ -21,12 +21,12 @@ Open the **Usage** side panel from Antigravity's Plugins menu (or via `/usage`) 
 | :---: | :---: |
 | ![Antigravity Usage sidecar panel in dark theme](assets/screenshots/sidecar-dark.png) | ![Antigravity Usage sidecar panel in light theme](assets/screenshots/sidecar-light.png) |
 
-- **Telemetry Ledger**: Grouped by model family (`Gemini`, `Claude & GPT`) with stacked bars and click-to-expand inline details (exact `% left` / `% used`, burn rate, local reset time, and included models).
-- **Weekly Pace & Runway**: Compares `% quota used` against `% of week elapsed` with a vertical pace marker and projected quota remaining at reset.
+- **Telemetry Ledger**: Grouped into rounded cards by model family (`Gemini`, `Claude`, `GPT`) with official provider icons, stacked bars, and click-to-expand inline details (exact `% left` / `% used`, burn rate, local reset time, and included models).
+- **Weekly Pace & Runway**: Compares `% quota used` against `% of week elapsed` with a vertical pace marker and projected quota remaining (or estimated exhaustion time) at reset.
 - **Activity Chart (`24h` / `7d`)**: Interactive hourly/daily bar chart of local token volume and turns (`Tokens | Turns` toggle with live hover readout).
 - **Model Mix & Cache Hit Ratio**: Breakdown of fresh tokens and turns across models alongside your prompt-cache hit percentage.
 - **Quota Curve**: Multi-series trajectory plotted from your local 7-day rolling snapshot history.
-- **Compact Settings Drawer (`⚙`)**: Toggle the floating HUD, switch `Left` / `Used`, pick the HUD bar metric, choose poll interval (`1m`, `2m`, `5m`, `10m`), reset HUD position, or inspect raw JSON.
+- **Compact Settings Drawer (`⚙`)**: Toggle the floating HUD, switch `Left` / `Used`, pick `Classic` / `Mono` bar style, choose the HUD bar metric, set poll interval (`1m`, `2m`, `5m`, `10m`), reset HUD position, or inspect raw JSON.
 
 ## Data Sources & Rate-Limit Safety
 
@@ -45,6 +45,12 @@ From this repository:
 ./scripts/install.sh
 ```
 
-This compiles the native macOS Swift HUD (`agy-usage-widget`), syncs the plugin into `~/.gemini/config/plugins/agy-usage/`, and validates it with `agy plugin validate`.
+This compiles the universal (`arm64` + `x86_64`) native macOS Swift HUD (`agy-usage-widget`), syncs the plugin into `~/.gemini/config/plugins/agy-usage/`, and validates it with `agy plugin validate`.
+
+To run the sidecar unit tests:
+
+```bash
+cd sidecars/usage_monitor && npm test
+```
 
 > **Note:** Antigravity runs bundled sidecars only for global plugins installed under `~/.gemini/config/plugins/<name>/`.

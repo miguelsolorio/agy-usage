@@ -45,6 +45,7 @@ export class FallbackSidecarApp {
     this.pages = new Map();
     this.routes = new Map();
     this.config = {};
+    this.server = null;
   }
   page(path, handler) {
     this.pages.set(path, handler);
@@ -68,9 +69,14 @@ export class FallbackSidecarApp {
           return;
         }
         if (req.method === 'GET' && this.pages.has(url.pathname)) {
-          const html = await this.pages.get(url.pathname)();
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(html);
+          const result = await this.pages.get(url.pathname)();
+          if (result instanceof FallbackResponse) {
+            res.writeHead(result.status, { 'Content-Type': result.contentType, ...result.headers });
+            res.end(result.body);
+          } else {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(result);
+          }
           return;
         }
         const key = `${req.method.toUpperCase()} ${url.pathname}`;
@@ -119,11 +125,18 @@ export class FallbackSidecarApp {
         res.end(JSON.stringify({ error: err.message }));
       }
     });
+    this.server = server;
     server.listen(port, '127.0.0.1', () => {
       const addr = server.address();
       console.log(`[agy-usage] standalone listening on http://127.0.0.1:${addr.port}`);
     });
     return server;
+  }
+  close() {
+    return new Promise((resolve) => {
+      if (this.server) this.server.close(() => resolve());
+      else resolve();
+    });
   }
 }
 
