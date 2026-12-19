@@ -22,10 +22,6 @@
         <span id="stale-dot" class="stale-dot hidden" title="Stale data"></span>
       </div>
       <div class="header-right">
-        <div class="seg" role="group" aria-label="Insights time window">
-          <button type="button" class="seg-btn range-btn" data-range="24h">24h</button>
-          <button type="button" class="seg-btn range-btn active" data-range="7d">7d</button>
-        </div>
         <button id="refresh-btn" type="button" class="hdr-btn icon" title="Refresh quota now" aria-label="Refresh quota now">
           <svg class="refresh-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.62"/>
@@ -103,12 +99,18 @@
         <section class="insight-block" aria-label="Token activity">
           <div class="insight-hdr">
             <span class="insight-kicker">Activity</span>
-            <span id="activity-readout" class="insight-readout"></span>
-            <div class="seg" role="group" aria-label="Activity metric">
-              <button type="button" class="seg-btn metric-btn active" data-metric="fresh">Tokens</button>
-              <button type="button" class="seg-btn metric-btn" data-metric="turns">Turns</button>
+            <div class="insight-controls">
+              <div class="seg" role="group" aria-label="Time window">
+                <button type="button" class="seg-btn range-btn" data-range="24h">24h</button>
+                <button type="button" class="seg-btn range-btn active" data-range="7d">7d</button>
+              </div>
+              <div class="seg" role="group" aria-label="Activity metric">
+                <button type="button" class="seg-btn metric-btn active" data-metric="fresh">Tokens</button>
+                <button type="button" class="seg-btn metric-btn" data-metric="turns">Turns</button>
+              </div>
             </div>
           </div>
+          <div id="activity-readout" class="activity-sub"></div>
           <div id="activity-chart" class="chart-wrap"></div>
         </section>
 

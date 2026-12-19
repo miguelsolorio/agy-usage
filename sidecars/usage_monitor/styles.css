@@ -567,6 +567,25 @@ body {
   margin-left: auto;
 }
 
+.insight-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.activity-sub {
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: -3px;
+  min-height: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* 1. Weekly Pace & Runway */
 .pace-badge {
   font-size: 10.5px;
