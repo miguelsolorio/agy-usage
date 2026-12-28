@@ -209,16 +209,30 @@ func formatResetShort(_ iso: String?) -> String {
     return fmt.string(from: date)
 }
 
+func orderedBuckets(_ buckets: [UsageBucket]) -> [UsageBucket] {
+    buckets.enumerated().sorted { lhs, rhs in
+        let lRank = lhs.element.window == "5h" ? 0 : (lhs.element.window == "weekly" ? 1 : 2)
+        let rRank = rhs.element.window == "5h" ? 0 : (rhs.element.window == "weekly" ? 1 : 2)
+        if lRank != rRank { return lRank < rRank }
+        return lhs.offset < rhs.offset
+    }.map(\.element)
+}
+
 func selectPrimaryBucket(from state: StateMessage?) -> (group: UsageGroup, bucket: UsageBucket)? {
     guard let groups = state?.usage?.groups, !groups.isEmpty else { return nil }
     var all: [(UsageGroup, UsageBucket)] = []
     for g in groups {
-        for b in g.buckets {
+        for b in orderedBuckets(g.buckets) {
             all.append((g, b))
         }
     }
     guard !all.isEmpty else { return nil }
-    let pref = state?.settings?.primaryBucketId ?? "gemini-weekly"
+    let pref = state?.settings?.primaryBucketId ?? "gemini-5h"
+    if pref == "lowest-5h" {
+        let fiveHours = all.filter { $0.1.window == "5h" }
+        let pool = fiveHours.isEmpty ? all : fiveHours
+        return pool.min(by: { $0.1.remaining_fraction < $1.1.remaining_fraction })
+    }
     if pref == "lowest-weekly" {
         let weeklies = all.filter { $0.1.window == "weekly" }
         let pool = weeklies.isEmpty ? all : weeklies
@@ -227,8 +241,8 @@ func selectPrimaryBucket(from state: StateMessage?) -> (group: UsageGroup, bucke
     if let match = all.first(where: { $0.1.id == pref }) {
         return match
     }
-    if let firstWeekly = all.first(where: { $0.1.window == "weekly" }) {
-        return firstWeekly
+    if let first5h = all.first(where: { $0.1.window == "5h" }) {
+        return first5h
     }
     return all.first
 }
@@ -944,7 +958,7 @@ final class PopoverContentView: NSView {
 
         let groups = state?.usage?.groups ?? []
         let flatItems: [(group: UsageGroup, bucket: UsageBucket)] = groups.flatMap { g in
-            g.buckets.map { (g, $0) }
+            orderedBuckets(g.buckets).map { (g, $0) }
         }
 
         if flatItems.isEmpty {

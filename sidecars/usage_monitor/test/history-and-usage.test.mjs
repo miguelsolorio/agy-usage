@@ -43,7 +43,7 @@ describe('downsampleHistory', () => {
 });
 
 describe('normalizeUsageResponse & rate-limit detection', () => {
-  it('clamps fractions, parses model list, and fills missing fields', () => {
+  it('clamps fractions, parses model list, orders 5h before weekly, and fills missing fields', () => {
     const norm = normalizeUsageResponse({
       command: {
         data: {
@@ -57,16 +57,32 @@ describe('normalizeUsageResponse & rate-limit detection', () => {
                 { id: 'gemini-5h', window: '5h', remaining_fraction: 1.4 },
               ],
             },
+            {
+              name: 'Claude and GPT models',
+              description: 'Models within this group: Claude Opus 5.5',
+              buckets: [
+                { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.9 },
+                { id: '3p-5h', window: '5h', remaining_fraction: 0.6 },
+              ],
+            },
           ],
         },
       },
     });
-    assert.equal(norm.groups.length, 1);
+    assert.equal(norm.groups.length, 2);
     assert.deepEqual(norm.groups[0].models, ['Gemini Neon', 'Gemini Carbon']);
-    assert.equal(norm.groups[0].buckets[0].remaining_pct, 75);
-    assert.equal(norm.groups[0].buckets[0].used_pct, 25);
-    assert.equal(norm.groups[0].buckets[1].remaining_fraction, 1);
-    assert.equal(norm.groups[0].buckets[1].used_fraction, 0);
+    assert.deepEqual(
+      norm.groups[0].buckets.map((b) => b.id),
+      ['gemini-5h', 'gemini-weekly']
+    );
+    assert.equal(norm.groups[0].buckets[0].remaining_fraction, 1);
+    assert.equal(norm.groups[0].buckets[0].used_fraction, 0);
+    assert.equal(norm.groups[0].buckets[1].remaining_pct, 75);
+    assert.equal(norm.groups[0].buckets[1].used_pct, 25);
+    assert.deepEqual(
+      norm.groups[1].buckets.map((b) => b.id),
+      ['3p-5h', '3p-weekly']
+    );
   });
 
   it('detects HTTP 429 and resource exhausted errors', () => {

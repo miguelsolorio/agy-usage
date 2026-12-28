@@ -532,6 +532,14 @@
     `;
   }
 
+  function sortBuckets(buckets) {
+    const rank = (w) => (w === '5h' ? 0 : w === 'weekly' ? 1 : 2);
+    return [...(buckets || [])]
+      .map((b, i) => ({ b, i }))
+      .sort((a, c) => rank(a.b?.window) - rank(c.b?.window) || a.i - c.i)
+      .map((x) => x.b);
+  }
+
   function resolveGroupDisplayName(g) {
     const rawName = String(g?.name || '');
     const lower = rawName.toLowerCase();
@@ -578,7 +586,7 @@
         const shortName = resolveGroupDisplayName(g);
         const modelCount = (g.models || []).length;
         const accent = SERIES_COLORS[gi % SERIES_COLORS.length];
-        const rowsHtml = (g.buckets || [])
+        const rowsHtml = sortBuckets(g.buckets)
           .map((b) => {
             const frac = displayFrac(b, mode);
             const pct = Math.round(frac * 100);
@@ -894,7 +902,7 @@
     const series = [];
     let ci = 0;
     for (const g of usage.groups || []) {
-      for (const b of g.buckets || []) {
+      for (const b of sortBuckets(g.buckets)) {
         series.push({
           id: b.id,
           label: `${resolveGroupDisplayName(g)} ${b.window === 'weekly' ? 'Wk' : b.window}`,
@@ -1005,13 +1013,17 @@
 
     if (usage?.groups) {
       const sel = $('select-primary');
-      const opts = [{ value: 'lowest-weekly', label: 'Lowest Weekly' }];
+      const opts = [];
       for (const g of usage.groups) {
-        for (const b of g.buckets || []) {
+        for (const b of sortBuckets(g.buckets)) {
           const w = b.window === 'weekly' ? 'Weekly' : b.window === '5h' ? '5-Hour' : b.window;
           opts.push({ value: b.id, label: `${resolveGroupDisplayName(g)} · ${w}` });
         }
       }
+      opts.push(
+        { value: 'lowest-5h', label: 'Lowest 5-Hour' },
+        { value: 'lowest-weekly', label: 'Lowest Weekly' }
+      );
       const sig = opts.map((o) => o.value).join('|');
       if (sel.dataset.sig !== sig) {
         sel.dataset.sig = sig;

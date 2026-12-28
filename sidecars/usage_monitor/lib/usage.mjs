@@ -38,6 +38,22 @@ export function parseModelsFromDescription(desc) {
     .filter(Boolean);
 }
 
+export function bucketWindowRank(window) {
+  if (window === '5h') return 0;
+  if (window === 'weekly') return 1;
+  return 2;
+}
+
+export function sortBuckets(buckets) {
+  return [...(buckets || [])]
+    .map((bucket, idx) => ({ bucket, idx }))
+    .sort((a, b) => {
+      const diff = bucketWindowRank(a.bucket?.window) - bucketWindowRank(b.bucket?.window);
+      return diff !== 0 ? diff : a.idx - b.idx;
+    })
+    .map(({ bucket }) => bucket);
+}
+
 export function normalizeUsageResponse(raw) {
   const data = raw?.command?.data || raw?.data || null;
   if (!data || !Array.isArray(data.groups)) {
@@ -45,23 +61,25 @@ export function normalizeUsageResponse(raw) {
   }
   const groups = data.groups.map((g, gi) => {
     const models = parseModelsFromDescription(g.description);
-    const buckets = (g.buckets || []).map((b, bi) => {
-      const rem = typeof b.remaining_fraction === 'number' && Number.isFinite(b.remaining_fraction)
-        ? Math.max(0, Math.min(1, b.remaining_fraction))
-        : 0;
-      const used = Math.max(0, Math.min(1, 1 - rem));
-      return {
-        id: b.id || `group-${gi}-bucket-${bi}`,
-        name: b.name || (b.window === 'weekly' ? 'Weekly Limit Remaining' : 'Five Hour Limit Remaining'),
-        description: b.description || '',
-        window: b.window || 'unknown',
-        remaining_fraction: rem,
-        used_fraction: used,
-        remaining_pct: Math.round(rem * 100),
-        used_pct: Math.round(used * 100),
-        reset_time: b.reset_time || null,
-      };
-    });
+    const buckets = sortBuckets(
+      (g.buckets || []).map((b, bi) => {
+        const rem = typeof b.remaining_fraction === 'number' && Number.isFinite(b.remaining_fraction)
+          ? Math.max(0, Math.min(1, b.remaining_fraction))
+          : 0;
+        const used = Math.max(0, Math.min(1, 1 - rem));
+        return {
+          id: b.id || `group-${gi}-bucket-${bi}`,
+          name: b.name || (b.window === 'weekly' ? 'Weekly Limit Remaining' : 'Five Hour Limit Remaining'),
+          description: b.description || '',
+          window: b.window || 'unknown',
+          remaining_fraction: rem,
+          used_fraction: used,
+          remaining_pct: Math.round(rem * 100),
+          used_pct: Math.round(used * 100),
+          reset_time: b.reset_time || null,
+        };
+      })
+    );
     return {
       name: g.name || `Group ${gi + 1}`,
       description: g.description || '',

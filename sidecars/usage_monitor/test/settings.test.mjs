@@ -14,11 +14,13 @@ describe('sanitizeSettings', () => {
     assert.equal(s.displayMode, 'remaining');
     assert.equal(s.resetFormat, 'relative');
     assert.equal(s.barStyle, 'classic');
-    assert.equal(s.primaryBucketId, 'gemini-weekly');
+    assert.equal(s.primaryBucketId, 'gemini-5h');
     assert.equal(s.pollIntervalSec, 120);
     assert.equal(s.widgetPosition, null);
     assert.equal(s.widgetSize, null);
     assert.equal(s.popoverWidth, null);
+    assert.equal(sanitizeSettings({ primaryBucketId: '   ' }).primaryBucketId, 'gemini-5h');
+    assert.equal(sanitizeSettings({ primaryBucketId: 'gemini-weekly' }).primaryBucketId, 'gemini-weekly');
   });
 
   it('migrates legacy 30s poll interval to 60s and rejects unknown intervals', () => {

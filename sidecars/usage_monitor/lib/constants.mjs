@@ -35,7 +35,7 @@ export function createDefaultSettings(platform = process.platform) {
     displayMode: 'remaining', // 'remaining' | 'used'
     resetFormat: 'relative',  // 'relative' | 'date'
     barStyle: 'classic',      // 'classic' | 'mono'
-    primaryBucketId: 'gemini-weekly', // bucket id or 'lowest-weekly'
+    primaryBucketId: 'gemini-5h', // bucket id, 'lowest-5h', or 'lowest-weekly'
     pollIntervalSec: 120,
     widgetPosition: null, // { rx: number, ry: number } | null
     widgetSize: null,     // { width: number, height: number } | null

@@ -14,7 +14,7 @@ export function sanitizeSettings(raw, platform = process.platform) {
   next.primaryBucketId =
     typeof input.primaryBucketId === 'string' && input.primaryBucketId.trim()
       ? input.primaryBucketId.trim()
-      : 'gemini-weekly';
+      : next.primaryBucketId;
 
   const poll = Number(input.pollIntervalSec);
   // Migrate legacy 30s setting safely to 60s minimum
